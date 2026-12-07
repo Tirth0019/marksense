@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ s.name }}{% endblock %}
+{% block content %}
+{% set sat = progress|selectattr("total")|list %}
+{% set totals = sat|map(attribute="total")|list %}
+<div class="page-head">
+  <div class="person">
+    <span class="avatar lg">{% for w in s.name.split()[:2] %}{{ w[0]|upper }}{% endfor %}</span>
+    <div><p><a href="/students" class="muted" style="text-decoration:none">← Students</a></p>
+      <h1>{{ s.name }}</h1><p class="num">{{ s.student_id }}{% if s.batch %} · {{ s.batch }}{% endif %}{% if s.opt_out %} · <span class="tag">Opted out</span>{% endif %}</p>
+      <p class="muted">{{ s.parent_email }}</p></div>
+  </div>
+  <div class="row-actions head-actions">
+    <a class="btn secondary" href="/students/{{ s.student_id }}/edit">Edit</a>
+    <form method="post" action="/students/{{ s.student_id }}/delete"
+          onsubmit='return confirm({{ ('Remove ' ~ s.name ~ ' from the student list?' ~ ('\n\nThey have ' ~ n_unsent ~ ' report(s) not yet sent. Those will not be emailed.' if n_unsent else '') ~ ('\n\nTheir ' ~ n_results ~ ' marked sheet(s) are kept.' if n_results else ''))|tojson }})'>
+      <button class="danger">Remove</button></form>
+  </div>
+</div>
+{% if request.query_params.get("saved") %}<div class="notice ok" role="status">Saved.</div>{% endif %}
+
+<div class="stats">
+  <div class="stat"><div class="stat-label">Latest score</div><div class="stat-value">{{ totals[-1] if totals else "–" }}<small class="muted"> / 300</small></div></div>
+  <div class="stat"><div class="stat-label">Best score</div><div class="stat-value">{{ totals|max if totals else "–" }}</div></div>
+  <div class="stat"><div class="stat-label">Average</div><div class="stat-value">{{ "%.0f"|format(totals|sum / totals|length) if totals else "–" }}</div></div>
+  <div class="stat"><div class="stat-label">Mocks sat</div><div class="stat-value">{{ sat|length }}<small class="muted"> / {{ progress|length }}</small></div></div>
+</div>
+
+<div class="section-head"><h2>Progress across mocks</h2>
+  {% if sat|length < 2 %}<span class="muted">Progress appears after the next mock.</span>{% endif %}</div>
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>Mock</th><th class="hide-sm">Date</th><th style="width:35%">Score</th><th class="right">Total</th><th class="right">Change</th></tr></thead>
+  <tbody>
+  {% for p in progress %}
+  <tr>
+    <td>{{ p.title }}</td>
+    <td class="num muted hide-sm">{{ p.date }}</td>
+    <td>{% if p.total is not none %}<div class="bar"><i style="width:{{ [p.total / 3, 100]|min }}%"></i></div>{% endif %}</td>
+    <td class="right num">{% if p.total is not none %}{{ p.total }}{% else %}<span class="muted">Not sat</span>{% endif %}</td>
+    <td class="right num">{% if p.change is not none %}<span class="{{ 'up' if p.change > 0 else 'down' if p.change < 0 else 'muted' }}">{{ "%+.1f"|format(p.change) }}</span>{% else %}<span class="zero">–</span>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="empty">No mocks yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

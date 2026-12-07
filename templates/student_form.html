@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ "Add student" if creating else "Edit " ~ s.name }}{% endblock %}
+{% macro err(field) %}{% if errors.get(field) %}<span class="field-err">{{ errors[field] }}</span>{% endif %}{% endmacro %}
+{% block content %}
+<div class="page-head">
+  <div><p><a href="{{ next or ('/students' if creating else '/students/' ~ s.student_id) }}" class="muted back">← {{ "Back" if next else ("Students" if creating else s.name) }}</a></p>
+    <h1>{{ "Add student" if creating else "Edit student" }}</h1>
+    {% if creating %}<p>They can sit the next mock as soon as you save.</p>{% endif %}</div>
+</div>
+{% if errors %}<div class="notice warn" role="alert">Please fix the {{ "field" if errors|length == 1 else errors|length ~ " fields" }} marked below.</div>{% endif %}
+<form method="post" class="card form-narrow" novalidate>
+  {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+  <div class="card-body">
+    <label>Full name
+      <input name="name" value="{{ s.name or '' }}" autocomplete="off" autocapitalize="words" maxlength="80" required
+             {% if errors.name %}class="invalid" aria-invalid="true"{% endif %} {% if creating and not errors %}autofocus{% endif %}>
+      <span class="hint">As it should appear on the parent report.</span>{{ err("name") }}
+    </label>
+
+    <label>Student ID
+      {% if creating %}
+      <input name="student_id" value="{{ s.student_id or '' }}" inputmode="numeric" pattern="\d{6}" maxlength="6" required
+             class="num {{ 'invalid' if errors.student_id }}">
+      <span class="hint">6 digits. The student bubbles this number on every answer sheet. The next free number is filled in for you.</span>
+      {% else %}
+      <input value="{{ s.student_id }}" class="num" disabled>
+      <span class="hint">Can't be changed: it links this student to their marked sheets.</span>
+      {% endif %}{{ err("student_id") }}
+    </label>
+
+    <label>Parent email
+      <input name="parent_email" type="email" value="{{ s.parent_email or '' }}" inputmode="email" autocomplete="off"
+             autocapitalize="off" spellcheck="false" maxlength="120" required {% if errors.parent_email %}class="invalid" aria-invalid="true"{% endif %}>
+      <span class="hint">Reports are emailed here after each mock.</span>{{ err("parent_email") }}
+    </label>
+
+    <label>Batch <span class="muted" style="font-weight:400">(optional)</span>
+      <input name="batch" value="{{ s.batch or '' }}" list="batches" autocomplete="off" maxlength="40" placeholder="e.g. Sat AM"
+             {% if errors.batch %}class="invalid"{% endif %}>
+      <datalist id="batches">{% for b in batches %}<option value="{{ b }}">{% endfor %}</datalist>{{ err("batch") }}
+    </label>
+
+    <label class="check"><input type="checkbox" name="opt_out" value="yes" {% if s.opt_out %}checked{% endif %}>
+      <span>Don't email reports to this parent<span class="hint">The sheet is still marked; the report just isn't sent.</span></span></label>
+
+    <div class="form-foot">
+      <button type="submit">{{ "Add student" if creating else "Save changes" }}</button>
+      <a class="btn secondary" href="{{ next or ('/students' if creating else '/students/' ~ s.student_id) }}">Cancel</a>
+    </div>
+  </div>
+</form>
+{% endblock %}

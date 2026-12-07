@@ -1,0 +1,35 @@
+# /etc/caddy/Caddyfile   (plan step 2.4)
+# Hashes: caddy hash-password --plaintext 'the-password'   (one line per tutor)
+marks.strivetothrive.com.au {
+	basic_auth {
+		admin $2a$14$REPLACE_WITH_HASH
+		tutor1 $2a$14$REPLACE_WITH_HASH
+	}
+
+	request_body {
+		max_size 120MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		-Server
+	}
+
+	encode gzip
+
+	# /healthz stays behind the login; point the uptime monitor at it with credentials
+	reverse_proxy 127.0.0.1:8000 {
+		# who did what -> audit.log (overrides anything the client sends)
+		header_up X-Remote-User {http.auth.user.id}
+	}
+
+	log {
+		output file /var/log/caddy/marksense.log {
+			roll_size 10MiB
+			roll_keep 10
+		}
+	}
+}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Settings</h1><p>Read-only. Change these in <code>settings.py</code> or the server's environment.</p></div>
+</div>
+<div class="card">
+<dl class="kv">
+  <dt>Centre</dt><dd>{{ settings.CENTRE_NAME }} <span class="muted">· {{ settings.CENTRE_TAGLINE }}</span></dd>
+  <dt>Sections</dt><dd>{% for s in settings.SECTIONS %}{{ s.label }} <span class="muted">({{ settings.QUESTIONS_PER_SECTION }} Q)</span>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+  <dt>Options</dt><dd>{{ settings.OPTIONS|join(", ") }}</dd>
+  <dt>Sending address</dt><dd>{{ settings.GMAIL_ADDRESS or "Not set" }}
+    <span class="status {{ 'ready' if mail_ok else 'retake-photo' }}" style="margin-left:.5rem"><span class="dot"></span>{{ "Password configured" if mail_ok else "Password not configured" }}</span></dd>
+  <dt>Mode</dt><dd>{% if redirect %}<span class="status needs-review"><span class="dot"></span>Test mode</span> <span class="muted">· all mail goes to {{ redirect }}</span>
+    {% else %}<span class="status ready"><span class="dot"></span>Live</span> <span class="muted">· mail goes to parents</span>{% endif %}</dd>
+</dl>
+</div>
+{% endblock %}

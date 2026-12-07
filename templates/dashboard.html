@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+{% set ns = namespace(ready=0, review=0, retake=0, sent=0) %}
+{% for c in counts.values() %}
+  {% set ns.ready = ns.ready + c.get("Ready", 0) %}{% set ns.review = ns.review + c.get("Needs review", 0) %}
+  {% set ns.retake = ns.retake + c.get("Retake photo", 0) %}{% set ns.sent = ns.sent + c.get("Sent", 0) %}
+{% endfor %}
+<div class="page-head">
+  <div><h1>Dashboard</h1><p>{{ keys|length }} tests · {{ ns.ready + ns.review + ns.retake + ns.sent }} sheets scanned</p></div>
+  <a class="btn" href="/scan">Scan sheets</a>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="stat-label"><span class="dot needs-review"></span>Needs review</div><div class="stat-value">{{ ns.review }}</div></div>
+  <div class="stat"><div class="stat-label"><span class="dot ready"></span>Ready to send</div><div class="stat-value">{{ ns.ready }}</div></div>
+  <div class="stat"><div class="stat-label"><span class="dot sent"></span>Sent</div><div class="stat-value">{{ ns.sent }}</div></div>
+  <div class="stat"><div class="stat-label"><span class="dot retake-photo"></span>Retake photo</div><div class="stat-value">{{ ns.retake }}</div></div>
+</div>
+
+<div class="section-head"><h2>Tests</h2></div>
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>Test</th><th class="hide-sm">Date</th><th class="right">Review</th><th class="right">Ready</th><th class="right">Sent</th><th class="right hide-sm">Retake</th><th class="hide-sm"></th></tr></thead>
+  <tbody>
+  {% for tid, k in keys.items() %}
+  {% set c = counts[tid] %}
+  <tr>
+    <td><a href="/scan?test={{ tid }}"><strong>{{ k.title }}</strong></a></td>
+    <td class="num muted hide-sm">{{ k.date }}</td>
+    {% for st in ["Needs review", "Ready", "Sent", "Retake photo"] %}
+    <td class="right num {{ 'zero' if not c.get(st) }} {{ 'hide-sm' if st == 'Retake photo' }}">{{ c.get(st) or "–" }}</td>
+    {% endfor %}
+    <td class="right hide-sm"><a class="btn secondary sm" href="/reports?test={{ tid }}">Reports</a></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="empty">No tests loaded yet. Run <code>tools/csv_to_keys.py</code>.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<div class="section-head"><h2>Recent uploads</h2><a href="/scan">View all →</a></div>
+{% include "_results_table.html" with context %}
+{% endblock %}

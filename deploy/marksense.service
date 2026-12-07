@@ -1,0 +1,15 @@
+# /etc/systemd/system/marksense.service   (plan step 2.3)
+[Unit]
+Description=MarkSense
+After=network.target
+
+[Service]
+User=marksense
+WorkingDirectory=/opt/marksense
+EnvironmentFile=/etc/marksense.env
+ExecStart=/opt/marksense/venv/bin/uvicorn app:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

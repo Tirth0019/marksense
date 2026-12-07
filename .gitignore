@@ -1,0 +1,14 @@
+# runtime data (children's data - never commit)
+data/
+students.csv
+*.env
+.env
+venv/
+__pycache__/
+*.pyc
+omr_sheet.pdf
+tmp/
+# real answer keys = the test answers; never in git (this repo is public)
+answer_keys/*.json
+patterns/
+*.tmp

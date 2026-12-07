@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Reports</h1><p>Preview and email parent reports for a test.</p></div>
+  {% if test and rows %}
+  <form method="post" action="/reports/{{ test }}/send-all" onsubmit="return confirm('Email every Ready report?')">
+    <button>Email all ready</button>
+  </form>
+  {% endif %}
+</div>
+<form method="get" class="toolbar">
+  <select name="test" onchange="this.form.submit()" aria-label="Test">
+    <option value="">Choose a test…</option>
+    {% for tid, k in keys.items() %}<option value="{{ tid }}" {% if tid == test %}selected{% endif %}>{{ k.title }} · {{ k.date }}</option>{% endfor %}
+  </select>
+</form>
+{% if request.query_params.get("sending") %}<div class="notice info">Sending in the background. Refresh in a minute to see progress.</div>{% endif %}
+{% if test %}
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>Student</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  {% set s = students.get(r.student_id, {}) %}
+  <tr>
+    <td>{{ s.name or "Unknown" }}<span class="sub num">{{ r.student_id }}</span></td>
+    <td><span class="status {{ r.status|lower|replace(' ', '-') }}"><span class="dot"></span>{{ r.status }}</span>
+        {% if s.opt_out %} <span class="tag">Opted out</span>{% endif %}
+        {% if r.sent_at %}<span class="sub">{{ r.sent_at[:16].replace("T", " ") }} → {{ r.sent_to }}</span>{% endif %}
+        {% if r.send_error %}<span class="err">Failed: {{ r.send_error }}</span>{% endif %}</td>
+    <td class="right"><div class="row-actions">
+      <a class="btn secondary sm" href="/reports/{{ r.test_id }}/{{ r.upload_id }}/pdf" target="_blank">Preview<span class="hide-sm"> PDF</span></a>
+      <form method="post" action="/reports/{{ r.test_id }}/{{ r.upload_id }}/send" class="inline">
+        <button class="sm {{ 'secondary' if r.status == 'Sent' }}">{{ "Resend" if r.status == "Sent" else "Send" }}</button></form>
+    </div></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="3" class="empty">No reports are ready for this test yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="card"><p class="empty">Choose a test to see its reports.</p></div>
+{% endif %}
+{% endblock %}

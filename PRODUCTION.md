@@ -1,0 +1,143 @@
+# MarkSense: production runbook (Strive to Thrive)
+
+**Hard deadline: Sunday 20 December, 10:00 Perth time.** The free GATE mock (Years 4 and 5,
+Canning Vale) runs that morning. Sheets must be **printed by Saturday 19 Dec**, so the system has to
+be live, tested and signed off by **Thursday 17 Dec** at the latest. Delivery on the 20th is too late.
+
+Confirmed: 3 sections × 35 questions, options **A–D**, sender `admin@strivetothrive.com.au`,
+logo and colours (navy `#002C45`, orange `#F8943A`, yellow `#F5B731`).
+Still open: answer keys and skills (due tomorrow), student list and tutor logins (due tomorrow),
+**band thresholds** (not answered).
+
+---
+
+## 0. Ask the client today (items that block you)
+
+1. **Band thresholds.** Propose these and ask her to reply "OK" or give changes:
+   Excellent 255+, Good 210–254, Developing 150–209, Needs support below 150 (out of 300).
+   Until she confirms, `go_live_check.py` fails on purpose.
+2. **Is `admin@` on Google Workspace or Microsoft 365?** Run `dig MX strivetothrive.com.au`.
+   - `google.com` in the result: create an app password (2-step verification must be on).
+   - `outlook.com` in the result: Microsoft 365. Set `SMTP_HOST=smtp.office365.com`, `SMTP_PORT=587`.
+     Her admin must enable "Authenticated SMTP" for that mailbox.
+3. **Walk-ins on the 20th.** It is a *free* mock, so expect children who are not on any list.
+   Ask her to close registration on **Friday 18 Dec** so you can print personalised sheets.
+   Walk-ins get a blank sheet and a new ID at check-in (see section 5).
+4. Is the 20 Dec paper **Mock 1** of the 10? What are the dates of the other nine?
+
+## 1. Repo hygiene (30 min)
+
+- [ ] `git init`, first commit, push to a **private** repo. Tag every deploy (`v1.0.0`, `v1.0.1` …).
+- [ ] `main` is what runs in production. Make changes on a branch, test locally, merge, then deploy.
+- [ ] Never commit `students.csv`, `data/` or `.env` (already in `.gitignore`).
+- [ ] Keep `requirements.txt` pinned to exact versions: `pip freeze > requirements.lock` after the
+      first working install, and deploy with `pip install -r requirements.lock`.
+
+## 2. Content (when her files arrive)
+
+```bash
+python3 tools/csv_to_keys.py keys.csv tests.csv   # her template -> answer_keys/*.json
+python3 tools/validate_keys.py                     # must say "All keys valid"
+```
+- [ ] Every skill in the keys has a tip in `skills.json`. Draft the tips and send them for her approval (C5).
+- [ ] `students.csv`: 6-digit unique IDs, valid parent emails, batch = "Year 4" / "Year 5" or her batch names.
+- [ ] Edit `settings.BANDS` once she replies, then set `BANDS_CONFIRMED = True`.
+
+## 3. Server (Day 2, about 3 hours)
+
+AWS Lightsail or a DigitalOcean droplet, **Sydney**, Ubuntu 24.04, 2 GB RAM, in **her** account.
+
+```bash
+# from your laptop
+ssh-copy-id root@SERVER
+scp deploy/server_setup.sh root@SERVER:
+ssh root@SERVER 'bash server_setup.sh git@github.com:YOU/marksense.git'
+```
+The script locks SSH to keys only, turns on the firewall and automatic security updates, sets the
+timezone to Perth, installs the app as a systemd service and adds the nightly backup cron job.
+
+Then:
+- [ ] `/etc/marksense.env`: fill in the password, `PUBLIC_HOST`, and set `DEV_EMAIL` to your own address.
+      Leave `SEND_ALL_TO` empty (test mode).
+- [ ] Her DNS: an **A record** `marks` → server IP. Check with `dig +short marks.strivetothrive.com.au`.
+- [ ] `/etc/caddy/Caddyfile` from `deploy/Caddyfile`. Add one line per tutor
+      (`caddy hash-password`), then `systemctl reload caddy`.
+- [ ] Copy `students.csv`, `answer_keys/` and `skills.json` to `/opt/marksense`, then
+      `chown -R marksense:marksense /opt/marksense`.
+- [ ] Turn on the provider's **weekly snapshots** as a second backup copy.
+
+**Verify:** HTTP redirects to HTTPS. A wrong password gets 401. `/files/...` asks for a login.
+`systemctl restart marksense` and a full `reboot` both bring the site back by themselves.
+
+## 4. Monitoring (20 min, free)
+
+- [ ] UptimeRobot (free): a keyword monitor on `https://marks.strivetothrive.com.au/healthz` with a monitoring
+      login, alerting your phone and email. It catches the site going down, a full disk and an expired certificate.
+- [ ] Each morning of a mock day: `journalctl -u marksense --since today | grep -i error`.
+- [ ] `data/audit.log` records every upload, review, discard and send, with the tutor's login name.
+      This is your answer to "who sent that?".
+
+## 5. Mock-day operations (the process the code is built around)
+
+**Friday before (T-2)**
+```bash
+python3 tools/print_personalised.py --batch "Year 4"   # name printed, ID pre-bubbled
+python3 tools/print_personalised.py --batch "Year 5"
+python3 make_sheet.py                                  # 20 blank sheets for walk-ins
+python3 tools/go_live_check.py                         # everything PASS except bands/live mode if pending
+```
+Print at **100% / Actual size**, one-sided. Pre-bubbled IDs remove the most common real-world error:
+children bubbling their ID wrongly.
+
+**Walk-ins:** at the desk, the tutor adds the child to `students.csv` with the next free ID, then
+writes and bubbles that ID on a blank sheet.
+
+**After the test:** tutors photograph sheets on the desk by the window, all four corners in view,
+and upload in batches of 10–20. Work the **Needs review** list to zero. Then:
+1. Open 3 report PDFs and read them as a parent would.
+2. Send one report to yourself first.
+3. Press **Email all ready**. It runs in the background and pauses 2 s between emails.
+   Refresh to watch progress. Failures show in red and can be resent one by one.
+
+Keep the paper sheets for at least 4 weeks. They are the evidence if a parent disputes a mark.
+
+## 6. Go-live gate (all must be true)
+
+- [ ] `tools/compare_to_pattern.py` reports **zero silent errors** on her 5 sample sheets plus your 10 hard photos.
+- [ ] `tools/go_live_check.py` reports no FAIL.
+- [ ] She has signed off the sample report (C12) and given written OK to email parents (C13).
+- [ ] A restore from last night's backup has been tested.
+- [ ] Then set `SEND_ALL_TO=OFF`, run `systemctl restart marksense`, and tag the release.
+
+## 7. Deploying a change later
+
+```bash
+ssh SERVER
+cd /opt/marksense && sudo -u marksense git pull && sudo -u marksense venv/bin/pip install -r requirements.lock
+sudo systemctl restart marksense && curl -su admin https://marks.strivetothrive.com.au/healthz
+```
+Never deploy on a mock day. If something breaks: `git checkout <previous tag>` and restart.
+
+## 8. Incident playbook
+
+| Symptom | First move |
+|---|---|
+| Site down | `systemctl status marksense caddy`, then `journalctl -u marksense -n 100` |
+| Many "Retake photo" | Usually lighting or a corner out of view. Show tutors the photo guide again |
+| A parent disputes a mark | Open the result: photo, flattened sheet, fill %, any tutor override and who made it (`audit.log`). Correct the answer, then **Resend** |
+| Wrong answer in a key after reports went out | Fix the key, run `validate_keys.py`. Scores recompute; resend the affected reports with a short note. Earlier sent PDFs stay under `data/reports/<test>/sent/` |
+| Emails in spam | She marks the first one "not spam" and adds the address to contacts; ask parents to do the same |
+| App password revoked (password change) | Create a new one and update `/etc/marksense.env`, then restart |
+
+## What makes this "smooth" (already in the code)
+
+- **No silent misreads:** unclear bubbles are flagged, never guessed. Same rule for the student ID.
+- **Duplicates caught:** a second sheet for the same student and test goes to review.
+- **Sent is final:** a report cannot be quietly edited after sending. A correction means a resend,
+  and an exact copy of every PDF sent is kept.
+- **A report only shows mocks up to its own date**, so a resent Mock 3 report never shows Mock 4.
+- **Bulk send is safe:** runs in the background, a double click won't send twice, it is throttled,
+  skips opted-out families, and records failures.
+- **Uploads don't block anyone:** the reader runs in a worker thread, so ten tutors can upload together.
+- **CSRF protection:** POSTs are only accepted from the dashboard's own pages.
+- **Test mode is the default:** parents only receive mail after an explicit `SEND_ALL_TO=OFF`.

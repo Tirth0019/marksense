@@ -1,0 +1,25 @@
+{% set rows = results if results is defined else recent %}
+{% set people = students if students is defined else {} %}
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>Student</th><th class="hide-sm">Test</th><th>Status</th><th class="hide-sm">Uploaded</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  {% set p = people.get(r.student_id) if r.student_id else none %}
+  <tr>
+    <td>{% if p %}{{ p.name }}<span class="sub num">{{ r.student_id }}</span>
+        {% elif r.student_id %}<span class="num">{{ r.student_id }}</span><span class="sub">Not on list</span>
+        {% else %}<span class="muted">Unknown</span>{% endif %}</td>
+    <td class="hide-sm">{{ keys[r.test_id].title if keys is defined and r.test_id in keys else r.test_id }}</td>
+    <td><span class="status {{ r.status|lower|replace(' ', '-') }}"><span class="dot"></span>{{ r.status }}</span>
+        {% if r.error %}<span class="sub">{{ r.error }}</span>{% endif %}
+        <span class="sub num show-sm">{{ r.created_at[5:16].replace("T", " ") }}</span></td>
+    <td class="num muted hide-sm">{{ r.created_at[:16].replace("T", " ") }}</td>
+    <td class="right">{% if r.status != "Retake photo" %}<a class="btn secondary sm" href="/review/{{ r.test_id }}/{{ r.upload_id }}">{{ "Review" if r.status == "Needs review" else "Open" }}</a>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="empty">No uploads yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>

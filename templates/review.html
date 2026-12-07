@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Review{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p><a href="/scan?test={{ r.test_id }}" class="muted" style="text-decoration:none">← {{ r.test_id }}</a></p>
+    <h1>Review sheet</h1></div>
+  <span class="status {{ r.status|lower|replace(' ', '-') }}"><span class="dot"></span>{{ r.status }}</span>
+</div>
+{% if r.problems %}<div class="notice warn">To fix: {{ r.problems|join(" · ") }}</div>{% endif %}
+<div class="split">
+  <div class="card sheet-frame">{% if r.debug %}<a href="/files/{{ r.debug }}" target="_blank" title="Open full size"><img class="sheet"
+      src="/files/{{ r.debug }}?w=1200" srcset="/files/{{ r.debug }}?w=800 800w, /files/{{ r.debug }}?w=1200 1200w, /files/{{ r.debug }} 1680w"
+      sizes="(max-width: 860px) 100vw, 55vw" width="1680" height="2376" decoding="async" alt="Flattened sheet"></a>
+    <small class="show-sm tap-hint">Tap the sheet to zoom</small>{% else %}<p class="empty">No image</p>{% endif %}</div>
+  <div>
+    <form method="post" class="card">
+      <div class="card-body">
+        <label>Student ID
+          <input name="student_id" value="{{ r.student_id or '' }}" pattern="\d{6}" list="ids" inputmode="numeric"
+                 {% if r.id_flagged or r.student_id not in students %}class="warn-input"{% endif %}>
+          <datalist id="ids">{% for sid, s in students.items() %}<option value="{{ sid }}">{{ s.name }}</option>{% endfor %}</datalist>
+          {% if r.student_id in students %}<span class="hint">{{ students[r.student_id].name }} · {{ students[r.student_id].batch }}</span>
+          {% elif r.student_id %}<span class="hint">{{ r.student_id }} isn't on the student list.
+            <a href="/students/new?id={{ r.student_id }}&next=/review/{{ r.test_id }}/{{ r.upload_id }}">Add as a new student</a>, then save this review.</span>{% endif %}
+        </label>
+        <div class="q-head" style="margin:0"><h2>Flagged questions</h2><span class="muted">{{ flagged|length }}</span></div>
+        {% for q, v in flagged.items() %}
+        <div class="q">
+          <div class="q-head"><strong>{{ q }}</strong><small>{{ v.reason }}</small></div>
+          <div class="choices">
+            {% for opt in settings.OPTIONS %}
+            <label class="choice"><input type="radio" name="q_{{ q }}" value="{{ opt }}" {% if r.overrides.get(q) == opt %}checked{% endif %}>
+              <span>{{ opt }}<small>{{ (v.fills[opt] * 100)|round|int }}%</small></span></label>
+            {% endfor %}
+            <label class="choice"><input type="radio" name="q_{{ q }}" value="blank" {% if q in r.overrides and r.overrides[q] is none %}checked{% endif %}>
+              <span>—<small>blank</small></span></label>
+          </div>
+        </div>
+        {% else %}
+        <p class="muted">Nothing flagged on this sheet.</p>
+        {% endfor %}
+        <div class="save-bar"><button type="submit">Save review</button></div>
+      </div>
+    </form>
+    <form method="post" action="/review/{{ r.test_id }}/{{ r.upload_id }}/discard" class="actions"
+          onsubmit="return confirm('Discard this photo? Use this for retakes and duplicates.')">
+      <small>Wrong photo or a duplicate?</small>
+      <button class="danger sm">Discard photo</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

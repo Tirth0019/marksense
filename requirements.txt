@@ -1,0 +1,16 @@
+# Web
+fastapi>=0.115
+uvicorn[standard]>=0.30
+jinja2>=3.1
+python-multipart>=0.0.9
+
+# Vision (use opencv-contrib-python locally if you want the GUI build;
+# the server MUST use the headless build - see plan step 2.2)
+opencv-contrib-python-headless>=4.10
+numpy>=1.26
+pillow>=10.4
+pillow-heif>=0.18
+
+# PDF + chart
+reportlab>=4.2
+matplotlib>=3.8

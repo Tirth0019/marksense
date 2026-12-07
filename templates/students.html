@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Students{% endblock %}
+{% macro initials(name) %}{% for w in (name or "?").split()[:2] %}{{ w[0]|upper }}{% endfor %}{% endmacro %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Students</h1><p>{{ students|length }} enrolled</p></div>
+  <a class="btn" href="/students/new">+ Add student</a>
+</div>
+{% set removed = request.query_params.get("removed") %}
+{% if removed %}<div class="notice info" role="status">Student {{ removed }} was removed. Their marked sheets are kept. Added by mistake? Add them again with the same ID and their history comes back.</div>{% endif %}
+<div class="toolbar"><input type="search" placeholder="Search name, ID or batch…" data-filter="#students" autocomplete="off" aria-label="Search students"></div>
+<div class="card table-wrap">
+<table id="students">
+  <thead><tr><th>Name</th><th>Batch</th><th class="hide-sm">Parent email</th><th></th></tr></thead>
+  <tbody>
+  {% for sid, s in students.items() %}
+  <tr data-q="{{ (s.name ~ ' ' ~ sid ~ ' ' ~ s.batch)|lower }}">
+    <td><a href="/students/{{ sid }}" class="person"><span class="avatar">{{ initials(s.name) }}</span>
+        <span>{{ s.name }}<span class="sub num">{{ sid }}</span></span></a></td>
+    <td>{{ s.batch }}</td>
+    <td class="muted hide-sm">{{ s.parent_email }}</td>
+    <td class="right">{% if s.opt_out %}<span class="tag">Opted out</span> {% endif %}<a class="btn secondary sm" href="/students/{{ sid }}/edit">Edit</a></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4" class="empty">No students yet. <a href="/students/new">Add the first one</a>.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

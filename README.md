@@ -1,0 +1,87 @@
+# MarkSense
+
+Mock-test OMR marking and parent reports: phone photo → marked sheet → PDF report → email.
+
+## Stack
+
+| Layer | Choice | Why |
+|---|---|---|
+| Language | Python 3.12 | OpenCV, PDF and email all mature in one language |
+| Web | FastAPI + Jinja2 templates, plain CSS | Server-rendered pages, no JS build step, works on a phone browser |
+| Vision | OpenCV (headless on server) + NumPy | Corner detection, perspective warp, bubble fill ratio |
+| Photos | Pillow + pillow-heif | iPhone HEIC, EXIF rotation, resizing |
+| PDF | ReportLab (sheet + report), Matplotlib (progress chart) | Exact mm control for the printed sheet |
+| Storage | JSON + CSV files under `data/` | ~1,000 small files at this scale; one `tar` command backs it all up |
+| Email | Gmail SMTP + app password | Sends from the client's own address |
+| Hosting | Ubuntu 24.04, systemd, Caddy | Caddy gives automatic HTTPS + basic_auth login in a few lines |
+
+## Layout
+
+```
+app.py            web routes: dashboard, scan, review, students, reports, settings
+settings.py       branding, test shape, reader thresholds; secrets from env only
+layout.py         sheet geometry in mm, shared by make_sheet.py and omr_reader.py
+make_sheet.py     draws omr_sheet.pdf (and pre-filled test sheets)
+image_io.py       HEIC → JPEG, EXIF rotation, resize
+omr_reader.py     find corners → warp → fill ratios → answer / blank / FLAGGED
+marking.py        scores, skill gaps, progress across mocks
+report.py         parent PDF
+mailer.py         Gmail sending, test-mode redirect, unsubscribe header
+storage.py        students.csv, answer_keys/*.json, data/results/*.json
+skills.json       master skill list → practice tip
+templates/ static/
+tools/            csv_to_keys, validate_keys, make_patterns, compare_to_pattern,
+                  print_personalised, go_live_check, seed_demo
+deploy/           systemd unit, Caddyfile, env example, backup.sh, server_setup.sh
+```
+
+## Run locally
+
+```bash
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
+cp students.example.csv students.csv
+python3 make_sheet.py                 # -> omr_sheet.pdf
+python3 tools/seed_demo.py            # LOCAL ONLY: 10 demo mocks + students
+uvicorn app:app --reload --port 8000
+```
+
+Email: `export GMAIL_ADDRESS=... GMAIL_APP_PASSWORD=... DEV_EMAIL=you@...`.
+Test mode is the default. Real parents only get mail when `SEND_ALL_TO=OFF`.
+
+## Plan step → file
+
+| Step | Where |
+|---|---|
+| 1.2 secrets | `settings.py`, `deploy/marksense.env.example` |
+| 1.3 branding | `settings.py` (CENTRE_*, BRAND_COLOUR, SECTIONS labels), `static/logo.png` |
+| 1.4 sheet | `layout.py`, `make_sheet.py` |
+| 1.5 keys | `tools/csv_to_keys.py keys.csv tests.csv`, `tools/validate_keys.py` |
+| 1.6 tips | `skills.json` |
+| 1.7 students | `students.csv` (`opt_out` column) |
+| 1.8 patterns | `tools/make_patterns.py 5` |
+| 2.1–2.3 server | `deploy/server_setup.sh`, `deploy/marksense.service` |
+| 2.4 HTTPS + login | `deploy/Caddyfile` |
+| 2.5 phone photos | `image_io.py` |
+| 2.6 backups | `deploy/backup.sh` |
+| 2.7 email | `mailer.py`, "Email all ready" skips `opt_out` |
+| 3.1 gate | `tools/compare_to_pattern.py mock_test_1` (must print PASS) |
+| 3.3 tuning | `FILL_BLANK`, `FILL_MARKED`, `MIN_GAP` in `settings.py` |
+| 3.4 progress | `marking.progress()`, `report.py`, `templates/student.html` |
+| 4.1 scope trim | `SHOW_TESTS_TAB = False` |
+
+## Test the reader without a printer
+
+```bash
+python3 tools/make_patterns.py 1
+python3 make_sheet.py --fill patterns/sheet_1.json --out tmp.pdf
+pdftoppm -r 150 -png tmp.pdf tmp && python3 omr_reader.py tmp-1.png
+```
+
+## Before production
+
+Read **PRODUCTION.md**: server setup, mock-day process, go-live gate, incident playbook.
+
+Confirmed with the client: 3 × 35 questions, options A–D, sender admin@strivetothrive.com.au.
+Still open: band thresholds (`settings.BANDS`, provisional until `BANDS_CONFIRMED = True`).
+Assumption: total out of 300 = each section scaled to 100 (`MARKS_PER_SECTION`).

@@ -1,0 +1,52 @@
+"""Check every answer key before it goes live (plan step 1.5).
+
+- each section has exactly QUESTIONS_PER_SECTION questions, numbered 1..N
+- every answer is one of settings.OPTIONS
+- every question has a skill, and the skill is in skills.json (catches "Inference ")
+- every test has a date, and dates are unique
+
+    python3 tools/validate_keys.py          # exit code 1 on any problem
+"""
+import sys
+
+import _path  # noqa: F401
+import settings
+import storage
+
+
+def validate() -> list[str]:
+    errs = []
+    skills = storage.load_skills()
+    keys = storage.load_keys()
+    if not keys:
+        errs.append("no answer keys found")
+    dates = {}
+    for tid, k in keys.items():
+        if not k.get("date"):
+            errs.append(f"{tid}: missing date")
+        elif k["date"] in dates:
+            errs.append(f"{tid}: same date as {dates[k['date']]}")
+        dates[k.get("date")] = tid
+        for sec in settings.SECTIONS:
+            items = k["sections"].get(sec["code"], [])
+            nums = [i["q"] for i in items]
+            if nums != list(range(1, settings.QUESTIONS_PER_SECTION + 1)):
+                errs.append(f"{tid} {sec['code']}: questions are {len(nums)}, "
+                            f"expected 1..{settings.QUESTIONS_PER_SECTION} with no gaps")
+            for i in items:
+                where = f"{tid} {sec['code']}{i['q']}"
+                if i["answer"] not in settings.OPTIONS:
+                    errs.append(f"{where}: answer {i['answer']!r} not in {settings.OPTIONS}")
+                if not i["skill"]:
+                    errs.append(f"{where}: no skill")
+                elif i["skill"] not in skills:
+                    errs.append(f"{where}: skill {i['skill']!r} not in skills.json")
+    return errs
+
+
+if __name__ == "__main__":
+    errs = validate()
+    for e in errs:
+        print("ERROR", e)
+    print(f"{len(errs)} problem(s)" if errs else "All keys valid")
+    sys.exit(1 if errs else 0)

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Scan{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Scan sheets</h1><p>Upload phone photos of completed answer sheets. They're marked straight away.</p></div>
+</div>
+<form method="post" action="/scan" enctype="multipart/form-data" class="card" data-upload data-max-side="{{ settings.MAX_LONG_SIDE }}">
+  <div class="card-body">
+    <label>Test
+      <select name="test_id" required onchange="location.search='?test='+this.value">
+        {% for tid, k in keys.items() %}
+        <option value="{{ tid }}" {% if tid == test %}selected{% endif %}>{{ k.title }} · {{ k.date }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="dropzone">
+      <strong data-file-label>Choose photos</strong>
+      <span class="muted">Lay each sheet flat in good light with all four corner squares visible. HEIC and JPEG are fine.</span>
+      <input type="file" name="photos" accept="image/*,.heic,.heif" multiple required>
+    </label>
+    <div class="progress" data-progress hidden><i></i></div>
+    <div class="form-foot"><button type="submit">Upload and mark</button><span class="muted" data-status aria-live="polite"></span></div>
+  </div>
+</form>
+{% if test %}
+<div class="section-head"><h2>Uploads for {{ keys[test].title if test in keys else test }}</h2><span class="muted">{{ results|length }} total</span></div>
+{% include "_results_table.html" with context %}
+{% endif %}
+{% endblock %}

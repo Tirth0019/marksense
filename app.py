@@ -1,0 +1,456 @@
+"""MarkSense web app (FastAPI + server-rendered Jinja templates).
+
+Run locally:   uvicorn app:app --reload --port 8000
+On the server: systemd runs it on 127.0.0.1:8000 behind Caddy (HTTPS + login).
+
+Auth is NOT handled here: Caddy's basic_auth protects every route, including
+/files. Never expose port 8000 directly.
+"""
+import json
+import re
+import logging
+import shutil
+import threading
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+import image_io
+import mailer
+import marking
+import omr_reader
+import report
+import settings
+import storage
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+log = logging.getLogger("marksense")
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+_send_all_lock = threading.Lock()
+
+app = FastAPI(title="MarkSense", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+# ---------------------------------------------------------------- cross-cutting
+@app.middleware("http")
+async def same_origin_posts(request: Request, call_next):
+    """CSRF guard. Browsers re-send basic-auth credentials on cross-site form
+    posts, so a POST must come from our own pages."""
+    if request.method == "POST":
+        origin = request.headers.get("origin") or request.headers.get("referer") or ""
+        host = urlparse(origin).netloc
+        allowed = {request.headers.get("host"), settings.PUBLIC_HOST} - {None, ""}
+        if host not in allowed:
+            log.warning("blocked cross-origin POST from %r to %s", origin, request.url.path)
+            return HTMLResponse("Cross-site request refused", status_code=403)
+    return await call_next(request)
+
+
+def audit(request: Request | None, action: str, **details) -> None:
+    """Append-only record of who did what (user comes from Caddy basic_auth)."""
+    user = request.headers.get("x-remote-user", "local") if request else "system"
+    line = {"at": storage.now_iso(), "user": user, "action": action, **details}
+    with open(settings.LOG_FILE, "a") as f:
+        f.write(json.dumps(line) + "\n")
+    log.info("audit %s", line)
+app.mount("/static", StaticFiles(directory=settings.BASE_DIR / "static"), name="static")
+templates = Jinja2Templates(directory=settings.BASE_DIR / "templates")
+
+
+def static_url(name: str) -> str:
+    """/static/<name>?v=<mtime>: the version changes whenever the file does,
+    so phones can cache static files for a year and still get updates."""
+    try:
+        v = int((settings.BASE_DIR / "static" / name).stat().st_mtime)
+    except OSError:
+        v = 0
+    return f"/static/{name}?v={v}"
+
+
+templates.env.globals.update(settings=settings, static_url=static_url)
+
+
+@app.middleware("http")
+async def cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable" if "v" in request.query_params
+            else "public, max-age=3600")
+    return response
+
+
+def render(request: Request, name: str, **ctx) -> HTMLResponse:
+    return templates.TemplateResponse(request, name, ctx)
+
+
+def render_status(request: Request, name: str, status: int, **ctx) -> HTMLResponse:
+    return templates.TemplateResponse(request, name, ctx, status_code=status)
+
+
+def back(url: str) -> RedirectResponse:
+    return RedirectResponse(url, status_code=303)
+
+
+# ---------------------------------------------------------------- status logic
+def refresh_status(r: dict) -> None:
+    if r["status"] in ("Retake photo", "Sent"):
+        return
+    students = storage.load_students()
+    problems = marking.unresolved_flags(r)
+    sid = r.get("student_id")
+    if not sid or sid not in students:
+        problems.append("student ID not on the list")
+    elif any(o["upload_id"] != r["upload_id"] and o.get("student_id") == sid
+             and o["status"] != "Retake photo" for o in storage.list_results(r["test_id"])):
+        problems.append("another sheet for this student and test")
+    r["problems"] = problems
+    r["status"] = "Needs review" if problems else "Ready"
+
+
+# ---------------------------------------------------------------- dashboard
+@app.get("/", response_class=HTMLResponse)
+def dashboard(request: Request):
+    keys = storage.load_keys()
+    results = storage.list_results()
+    counts = {t: {"Ready": 0, "Needs review": 0, "Retake photo": 0, "Sent": 0} for t in keys}
+    for r in results:
+        counts.setdefault(r["test_id"], {}).setdefault(r["status"], 0)
+        counts[r["test_id"]][r["status"]] += 1
+    return render(request, "dashboard.html", keys=keys, counts=counts, recent=results[:15],
+                  students=storage.load_students())
+
+
+# ---------------------------------------------------------------- scanning
+@app.get("/scan", response_class=HTMLResponse)
+def scan_form(request: Request, test: str | None = None):
+    keys = storage.load_keys()
+    results = storage.list_results(test) if test else []
+    return render(request, "scan.html", keys=keys, test=test, results=results,
+                  students=storage.load_students())
+
+
+@app.post("/scan")
+def scan_upload(request: Request, test_id: str = Form(...),
+                photos: list[UploadFile] = File(...)):
+    # plain `def`: FastAPI runs it in a worker thread, so OpenCV work
+    # never blocks other tutors' requests.
+    if test_id not in storage.load_keys():
+        raise HTTPException(400, "Unknown test")
+    up_dir = settings.UPLOAD_DIR / test_id
+    up_dir.mkdir(parents=True, exist_ok=True)
+
+    for photo in photos:
+        upload_id = storage.new_upload_id()
+        raw = up_dir / f"{upload_id}_raw{Path(photo.filename or '').suffix.lower()}"
+        with raw.open("wb") as f:
+            shutil.copyfileobj(photo.file, f)
+        if raw.stat().st_size > MAX_UPLOAD_BYTES:
+            raw.unlink()
+            raise HTTPException(413, f"{photo.filename} is larger than 25 MB")
+
+        r = {"upload_id": upload_id, "test_id": test_id, "created_at": storage.now_iso(),
+             "original_name": photo.filename, "student_id": None, "questions": {},
+             "overrides": {}, "status": "Retake photo", "error": None}
+        try:
+            jpg = image_io.normalise(raw, up_dir)
+            jpg = jpg.rename(up_dir / f"{upload_id}.jpg")
+            r["photo"] = str(jpg.relative_to(settings.DATA_DIR))
+            read = omr_reader.read_sheet(jpg, settings.DEBUG_DIR)
+            r.update(student_id=read.student_id, id_flagged=read.id_flagged,
+                     questions={k: vars(v) for k, v in read.questions.items()},
+                     debug=str(Path(read.debug_image).relative_to(settings.DATA_DIR)),
+                     status=read.status)
+            refresh_status(r)
+        except (omr_reader.SheetNotFound, ValueError, OSError) as e:
+            r["error"] = str(e)
+        except Exception as e:  # one bad photo must never break the batch
+            log.exception("reader crashed on %s", raw)
+            r["error"] = f"unexpected error: {e.__class__.__name__}"
+        storage.save_result(r)
+        audit(request, "upload", test=test_id, upload=upload_id, status=r["status"],
+              student=r.get("student_id"))
+    return back(f"/scan?test={test_id}")
+
+
+# ---------------------------------------------------------------- review
+@app.get("/review/{test_id}/{upload_id}", response_class=HTMLResponse)
+def review(request: Request, test_id: str, upload_id: str):
+    r = storage.load_result(test_id, upload_id)
+    flagged = {q: v for q, v in r["questions"].items() if v["flagged"]}
+    return render(request, "review.html", r=r, flagged=flagged,
+                  students=storage.load_students())
+
+
+@app.post("/review/{test_id}/{upload_id}")
+async def review_save(request: Request, test_id: str, upload_id: str):
+    form = await request.form()
+    r = storage.load_result(test_id, upload_id)
+    if sid := (form.get("student_id") or "").strip():
+        r["student_id"] = sid
+    for q in r["questions"]:
+        val = form.get(f"q_{q}")
+        if val is not None and val != "":
+            r["overrides"][q] = None if val == "blank" else val
+    if r["status"] == "Sent":
+        raise HTTPException(409, "Already sent - corrections after sending need a resend")
+    refresh_status(r)
+    storage.save_result(r)
+    audit(request, "review", test=test_id, upload=upload_id, student=r.get("student_id"),
+          overrides=r["overrides"], status=r["status"])
+    return back(f"/scan?test={test_id}")
+
+
+@app.post("/review/{test_id}/{upload_id}/discard")
+def review_discard(request: Request, test_id: str, upload_id: str):
+    """Retakes and duplicates: keep the file for the record, take it out of play."""
+    r = storage.load_result(test_id, upload_id)
+    if r["status"] == "Sent":
+        raise HTTPException(409, "Cannot discard a sent report")
+    r["status"] = "Retake photo"
+    r["error"] = "discarded by tutor"
+    storage.save_result(r)
+    audit(request, "discard", test=test_id, upload=upload_id)
+    return back(f"/scan?test={test_id}")
+
+
+# ---------------------------------------------------------------- students
+@app.get("/students", response_class=HTMLResponse)
+def students(request: Request):
+    return render(request, "students.html", students=storage.load_students())
+
+
+EMAIL_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
+
+
+def _safe_next(url: str | None) -> str | None:
+    """Only same-site paths, so ?next= can't send a tutor to another website."""
+    if url and url.startswith("/") and not url.startswith("//") and "\\" not in url:
+        return url
+    return None
+
+
+def _clean_student(form, students: dict, student_id: str | None) -> tuple[dict, dict]:
+    """Form -> (student record, {field: error}). student_id is set when editing."""
+    def text(name: str, limit: int) -> str:
+        return " ".join((form.get(name) or "").split())[:limit]  # trim, collapse spaces/newlines
+
+    s = {"student_id": student_id or text("student_id", 6), "name": text("name", 80),
+         "parent_email": text("parent_email", 120).lower(), "batch": text("batch", 40),
+         "opt_out": "yes" if form.get("opt_out") else ""}
+    errors = {}
+    if not student_id:
+        if not re.fullmatch(r"\d{6}", s["student_id"]):
+            errors["student_id"] = "Use exactly 6 digits: the number the student bubbles on the sheet."
+        elif s["student_id"] in students:
+            errors["student_id"] = f"{s['student_id']} already belongs to {students[s['student_id']]['name']}."
+    if not s["name"]:
+        errors["name"] = "Enter the student's name."
+    if not EMAIL_RE.match(s["parent_email"]):
+        errors["parent_email"] = "Enter one valid email address, e.g. parent@gmail.com."
+    for f in ("name", "batch"):  # stops formulas running if the CSV is opened in Excel
+        if s[f][:1] in ("=", "+", "-", "@"):
+            errors[f] = "Can't start with = + - or @."
+    return s, errors
+
+
+def _batches(students: dict) -> list[str]:
+    return sorted({s["batch"] for s in students.values() if s.get("batch")})
+
+
+@app.get("/students/new", response_class=HTMLResponse)
+def student_new(request: Request, id: str | None = None, next: str | None = None):
+    students = storage.load_students()
+    sid = id if id and re.fullmatch(r"\d{6}", id) and id not in students else storage.next_student_id(students)
+    return render(request, "student_form.html", s={"student_id": sid}, errors={}, creating=True,
+                  batches=_batches(students), next=_safe_next(next))
+
+
+@app.post("/students/new")
+async def student_create(request: Request):
+    form = await request.form()
+    with storage.students_lock:
+        students = storage.load_students()
+        s, errors = _clean_student(form, students, None)
+        if not errors:
+            students[s["student_id"]] = s
+            storage.save_students(students)
+    nxt = _safe_next(form.get("next"))
+    if errors:
+        return render_status(request, "student_form.html", 400, s=s, errors=errors, creating=True,
+                             batches=_batches(students), next=nxt)
+    audit(request, "student-add", student=s["student_id"])
+    return back(nxt or f"/students/{s['student_id']}?saved=1")
+
+
+@app.get("/students/{student_id}/edit", response_class=HTMLResponse)
+def student_edit(request: Request, student_id: str):
+    students = storage.load_students()
+    if student_id not in students:
+        raise HTTPException(404)
+    return render(request, "student_form.html", s=students[student_id], errors={}, creating=False,
+                  batches=_batches(students), next=None)
+
+
+@app.post("/students/{student_id}/edit")
+async def student_update(request: Request, student_id: str):
+    form = await request.form()
+    with storage.students_lock:
+        students = storage.load_students()
+        if student_id not in students:
+            raise HTTPException(404)
+        s, errors = _clean_student(form, students, student_id)
+        if not errors:
+            students[student_id] = s
+            storage.save_students(students)
+    if errors:
+        return render_status(request, "student_form.html", 400, s=s, errors=errors, creating=False,
+                             batches=_batches(students), next=None)
+    audit(request, "student-edit", student=student_id)
+    return back(f"/students/{student_id}?saved=1")
+
+
+@app.post("/students/{student_id}/delete")
+def student_delete(request: Request, student_id: str):
+    """Takes the student off the list. Their marked sheets stay on disk for the record."""
+    with storage.students_lock:
+        students = storage.load_students()
+        s = students.pop(student_id, None)
+        if s is None:
+            raise HTTPException(404)
+        storage.save_students(students)
+    audit(request, "student-remove", student=student_id)
+    return back(f"/students?removed={student_id}")
+
+
+@app.get("/students/{student_id}", response_class=HTMLResponse)
+def student_profile(request: Request, student_id: str):
+    s = storage.load_students().get(student_id)
+    if not s:
+        raise HTTPException(404)
+    results = [r for r in storage.results_for_student(student_id) if r["status"] != "Retake photo"]
+    unsent = sum(r["status"] in ("Ready", "Needs review") for r in results)
+    return render(request, "student.html", s=s, progress=marking.progress(student_id),
+                  n_results=len(results), n_unsent=unsent)
+
+
+# ---------------------------------------------------------------- reports
+@app.get("/reports", response_class=HTMLResponse)
+def reports(request: Request, test: str | None = None):
+    keys = storage.load_keys()
+    rows = [r for r in storage.list_results(test) if r["status"] in ("Ready", "Sent")] if test else []
+    return render(request, "reports.html", keys=keys, test=test, rows=rows,
+                  students=storage.load_students())
+
+
+def _report_pdf(r: dict) -> Path:
+    out = settings.REPORT_DIR / r["test_id"] / f"{r['student_id']}.pdf"
+    return report.build_report(r, out)
+
+
+@app.get("/reports/{test_id}/{upload_id}/pdf")
+def report_preview(test_id: str, upload_id: str):
+    r = storage.load_result(test_id, upload_id)
+    if r["status"] not in ("Ready", "Sent"):
+        raise HTTPException(400, "Resolve the review first")
+    return FileResponse(_report_pdf(r), media_type="application/pdf")
+
+
+def _send(r: dict, students: dict, request: Request | None) -> None:
+    """Send one report and keep an exact copy of what the parent received."""
+    s = students[r["student_id"]]
+    key = storage.load_key(r["test_id"])
+    pdf = _report_pdf(r)
+    sent_copy = settings.REPORT_DIR / r["test_id"] / "sent" / \
+        f"{r['student_id']}-{time.strftime('%Y%m%d-%H%M%S')}.pdf"
+    sent_copy.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(pdf, sent_copy)
+    r["sent_to"] = mailer.send_report(s["parent_email"], s["name"], key["title"], sent_copy)
+    r["sent_at"], r["status"], r["send_error"] = storage.now_iso(), "Sent", None
+    r["sent_pdf"] = str(sent_copy.relative_to(settings.DATA_DIR))
+    r["sent_score"] = marking.score(r, key)["total"]
+    storage.save_result(r)
+    audit(request, "send", test=r["test_id"], student=r["student_id"], to=r["sent_to"])
+
+
+@app.post("/reports/{test_id}/{upload_id}/send")
+def report_send(request: Request, test_id: str, upload_id: str):
+    r = storage.load_result(test_id, upload_id)
+    if r["status"] not in ("Ready", "Sent"):
+        raise HTTPException(400, "Resolve the review first")
+    students = storage.load_students()
+    if r.get("student_id") not in students:
+        raise HTTPException(400, "This student is no longer on the student list. Add them back to send.")
+    try:
+        _send(r, students, request)
+    except mailer.MailNotConfigured as e:
+        raise HTTPException(503, f"Email not set up: {e}")
+    return back(f"/reports?test={test_id}")
+
+
+def _send_all_job(test_id: str, user: str) -> None:
+    if not _send_all_lock.acquire(blocking=False):
+        log.warning("send-all already running; ignoring second click")
+        return
+    try:
+        students = storage.load_students()
+        for r in storage.list_results(test_id):
+            s = students.get(r.get("student_id"), {})
+            if r["status"] != "Ready" or not s or s.get("opt_out"):  # not s: removed student
+                continue
+            try:
+                _send(r, students, None)
+            except Exception as e:  # record and carry on; tutor can retry one by one
+                log.exception("send failed for %s", r["upload_id"])
+                r["send_error"] = f"{e.__class__.__name__}: {e}"
+                storage.save_result(r)
+            time.sleep(settings.SEND_DELAY_SECONDS)
+    finally:
+        _send_all_lock.release()
+
+
+@app.post("/reports/{test_id}/send-all")
+def report_send_all(request: Request, test_id: str, tasks: BackgroundTasks):
+    if not (settings.GMAIL_ADDRESS and settings.GMAIL_APP_PASSWORD):
+        raise HTTPException(503, "Email not set up")
+    audit(request, "send-all", test=test_id)
+    tasks.add_task(_send_all_job, test_id, request.headers.get("x-remote-user", "local"))
+    return back(f"/reports?test={test_id}&sending=1")
+
+
+# ---------------------------------------------------------------- settings + files
+@app.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request):
+    return render(request, "settings.html",
+                  mail_ok=bool(settings.GMAIL_ADDRESS and settings.GMAIL_APP_PASSWORD),
+                  redirect=settings.redirect_address())
+
+
+PREVIEW_WIDTHS = {800, 1200}
+
+
+@app.get("/files/{rel_path:path}")
+def files(rel_path: str, w: int | None = None):
+    path = (settings.DATA_DIR / rel_path).resolve()
+    if not path.is_relative_to(settings.DATA_DIR.resolve()) or not path.is_file():
+        raise HTTPException(404)
+    if w in PREVIEW_WIDTHS and path.suffix.lower() in (".jpg", ".jpeg", ".png"):
+        path = image_io.preview(path, w)
+    # children's data: browser-only cache, never shared caches
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/healthz")
+def health():
+    """For the uptime monitor. Checks the disk is writable and keys load."""
+    probe = settings.DATA_DIR / ".healthz"
+    probe.write_text(storage.now_iso())
+    free_gb = shutil.disk_usage(settings.DATA_DIR).free / 1e9
+    if free_gb < 1:
+        raise HTTPException(503, f"low disk: {free_gb:.1f} GB free")
+    return {"ok": True, "tests": len(storage.load_keys()), "free_gb": round(free_gb, 1)}

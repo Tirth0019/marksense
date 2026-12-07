@@ -1,0 +1,133 @@
+"""File-based storage: JSON + CSV, no database.
+
+For one centre, ~100 students and 10 mocks this is ~1,000 small JSON files.
+Plain files are trivial to back up (one tar command, step 2.6), inspect and restore.
+
+Layout under data/:
+  uploads/<test_id>/<upload_id>.jpg
+  results/<test_id>/<upload_id>.json
+  reports/<test_id>/<student_id>.pdf
+"""
+import csv
+import json
+import os
+import tempfile
+import threading
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+import settings
+
+STUDENT_FIELDS = ["student_id", "name", "parent_email", "batch", "opt_out"]
+STUDENT_BACKUPS_KEPT = 50
+
+# One worker process (deploy/marksense.service), so a thread lock is enough to stop
+# two tutors saving the student list at the same moment and losing one change.
+students_lock = threading.Lock()
+
+
+# ---------------------------------------------------------------- helpers
+def _atomic_write_json(path: Path, data) -> None:
+    """Write via temp file + rename so a crash never leaves half a JSON."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, indent=2)
+    os.replace(tmp, path)
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def new_upload_id() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+
+
+# ---------------------------------------------------------------- students
+def load_students() -> dict[str, dict]:
+    if not settings.STUDENTS_CSV.exists():
+        return {}
+    # utf-8-sig: also reads files saved from Excel ("CSV UTF-8" adds a BOM)
+    with open(settings.STUDENTS_CSV, newline="", encoding="utf-8-sig") as f:
+        return {r["student_id"].strip(): r for r in csv.DictReader(f) if (r.get("student_id") or "").strip()}
+
+
+def _backup_students() -> None:
+    """Copy students.csv to data/student_backups/ before every change (undo for mistakes)."""
+    src = settings.STUDENTS_CSV
+    if not src.exists():
+        return
+    bdir = settings.DATA_DIR / "student_backups"
+    bdir.mkdir(parents=True, exist_ok=True)
+    (bdir / f"students-{datetime.now():%Y%m%d-%H%M%S-%f}.csv").write_bytes(src.read_bytes())
+    for old in sorted(bdir.glob("students-*.csv"))[:-STUDENT_BACKUPS_KEPT]:
+        old.unlink()
+
+
+def save_students(students: dict[str, dict]) -> None:
+    _backup_students()
+    path = settings.STUDENTS_CSV
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    # utf-8-sig so names like "Zoë" open correctly when the client opens the file in Excel
+    with os.fdopen(fd, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=STUDENT_FIELDS)
+        w.writeheader()
+        for s in sorted(students.values(), key=lambda s: s["student_id"]):
+            w.writerow({k: s.get(k, "") for k in STUDENT_FIELDS})
+    os.replace(tmp, path)  # atomic: a crash never leaves half a student list
+
+
+def next_student_id(students: dict[str, dict]) -> str:
+    """Next free 6-digit ID (the ID is bubbled on the answer sheet)."""
+    nums = [int(i) for i in students if i.isdigit() and len(i) == 6]
+    n = max(nums) + 1 if nums else 100001
+    while f"{n:06d}" in students:
+        n += 1
+    return f"{n:06d}" if n <= 999999 else ""
+
+
+# ---------------------------------------------------------------- answer keys
+def load_keys() -> dict[str, dict]:
+    """test_id -> key dict, sorted by date (progress order depends on it)."""
+    keys = {}
+    for p in settings.KEYS_DIR.glob("mock_test_*.json"):
+        k = json.loads(p.read_text())
+        keys[k["test_id"]] = k
+    return dict(sorted(keys.items(), key=lambda kv: kv[1].get("date", "")))
+
+
+def load_key(test_id: str) -> dict:
+    return json.loads((settings.KEYS_DIR / f"{test_id}.json").read_text())
+
+
+def load_skills() -> dict[str, str]:
+    """skill name -> practice tip."""
+    if not settings.SKILLS_FILE.exists():
+        return {}
+    return json.loads(settings.SKILLS_FILE.read_text())
+
+
+# ---------------------------------------------------------------- results
+def result_path(test_id: str, upload_id: str) -> Path:
+    return settings.RESULT_DIR / test_id / f"{upload_id}.json"
+
+
+def save_result(r: dict) -> None:
+    r["updated_at"] = now_iso()
+    _atomic_write_json(result_path(r["test_id"], r["upload_id"]), r)
+
+
+def load_result(test_id: str, upload_id: str) -> dict:
+    return json.loads(result_path(test_id, upload_id).read_text())
+
+
+def list_results(test_id: str | None = None) -> list[dict]:
+    pattern = f"{test_id}/*.json" if test_id else "*/*.json"
+    out = [json.loads(p.read_text()) for p in settings.RESULT_DIR.glob(pattern)]
+    return sorted(out, key=lambda r: r.get("created_at", ""), reverse=True)
+
+
+def results_for_student(student_id: str) -> list[dict]:
+    return [r for r in list_results() if r.get("student_id") == student_id]
