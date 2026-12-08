@@ -31,10 +31,11 @@ def _y(y_mm: float) -> float:
     return (L.PAGE_H - y_mm) * mm
 
 
-def draw(out: Path, pages: list[dict] | None = None) -> None:
+def draw(out, pages: list[dict] | None = None) -> None:
     """One page per entry. Entry: {"id": "123456", "name": "...", "answers": {...}}.
-    No entries -> one blank sheet."""
-    c = canvas.Canvas(str(out), pagesize=(L.PAGE_W * mm, L.PAGE_H * mm))
+    No entries -> one blank sheet. `out` is a path or a binary file object."""
+    c = canvas.Canvas(str(out) if isinstance(out, (str, Path)) else out,
+                      pagesize=(L.PAGE_W * mm, L.PAGE_H * mm))
     c.setTitle(f"{settings.CENTRE_NAME} - {TITLE}")
     for page in pages or [{}]:
         _draw_page(c, page)

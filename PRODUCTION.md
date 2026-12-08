@@ -27,11 +27,12 @@ Still open: answer keys and skills (due tomorrow), student list and tutor logins
 
 ## 1. Repo hygiene (30 min)
 
-- [ ] `git init`, first commit, push to a **private** repo. Tag every deploy (`v1.0.0`, `v1.0.1` …).
+- [x] `git init`, first commit, push to a **private** repo (github.com/Tirth0019/marksense). Tag every deploy (`v1.0.0`, `v1.0.1` …).
 - [ ] `main` is what runs in production. Make changes on a branch, test locally, merge, then deploy.
 - [ ] Never commit `students.csv`, `data/` or `.env` (already in `.gitignore`).
-- [ ] Keep `requirements.txt` pinned to exact versions: `pip freeze > requirements.lock` after the
-      first working install, and deploy with `pip install -r requirements.lock`.
+- [x] Exact versions pinned in `requirements.lock` (Python 3.12, same as Ubuntu 24.04). Deploy with
+      `pip install -r requirements.lock`. Regenerate it whenever `requirements.txt` changes.
+- [ ] Run the tests before every merge to `main`: `python -m unittest discover -s tests -t tests` (all must pass).
 
 ## 2. Content (when her files arrive)
 
@@ -84,19 +85,24 @@ Then:
 python3 tools/print_personalised.py --batch "Year 4"   # name printed, ID pre-bubbled
 python3 tools/print_personalised.py --batch "Year 5"
 python3 make_sheet.py                                  # 20 blank sheets for walk-ins
+# or from the website: Students -> a student -> "Print sheet", and "Download blank sheet"
 python3 tools/go_live_check.py                         # everything PASS except bands/live mode if pending
 ```
 Print at **100% / Actual size**, one-sided. Pre-bubbled IDs remove the most common real-world error:
 children bubbling their ID wrongly.
 
-**Walk-ins:** at the desk, the tutor adds the child to `students.csv` with the next free ID, then
-writes and bubbles that ID on a blank sheet.
+**Walk-ins:** at the desk, the tutor taps **Students → + Add student** (the next free ID is filled in),
+then prints their sheet from the student page, or writes and bubbles that ID on a blank sheet.
+An unknown ID on a scanned sheet also offers **"Add as a new student"** on the review page.
 
 **After the test:** tutors photograph sheets on the desk by the window, all four corners in view,
 and upload in batches of 10–20. Work the **Needs review** list to zero. Then:
-1. Open 3 report PDFs and read them as a parent would.
-2. Send one report to yourself first.
-3. Press **Email all ready**. It runs in the background and pauses 2 s between emails.
+1. On **Reports**, preview reports (PDF, and "Email" for the message itself) and press **Approve**
+   on each one you're happy with. **Approve all** exists, but only after you've read a few.
+   Any correction made after approving puts the report back to Ready.
+2. Send one approved report to yourself first.
+3. Press **Email approved**. Only Approved reports go; Ready ones never do. It runs in the
+   background and pauses 2 s between emails. Both parent emails get the same message.
    Refresh to watch progress. Failures show in red and can be resent one by one.
 
 Keep the paper sheets for at least 4 weeks. They are the evidence if a parent disputes a mark.
@@ -104,7 +110,11 @@ Keep the paper sheets for at least 4 weeks. They are the evidence if a parent di
 ## 6. Go-live gate (all must be true)
 
 - [ ] `tools/compare_to_pattern.py` reports **zero silent errors** on her 5 sample sheets plus your 10 hard photos.
-- [ ] `tools/go_live_check.py` reports no FAIL.
+- [ ] `tools/go_live_check.py` reports no FAIL (this includes replacing the placeholder `ENROL_URL` and
+      `OFFER_TEXT` in `settings.py` with her wording, or setting them to `""`).
+- [ ] Tested on real phones: print `tools/make_patterns.py` sheets, fill them, photograph with an iPhone
+      and an Android, upload **from the phone**, and `compare_to_pattern.py` prints PASS. Check the
+      review page with a real scan on a phone.
 - [ ] She has signed off the sample report (C12) and given written OK to email parents (C13).
 - [ ] A restore from last night's backup has been tested.
 - [ ] Then set `SEND_ALL_TO=OFF`, run `systemctl restart marksense`, and tag the release.
@@ -113,7 +123,7 @@ Keep the paper sheets for at least 4 weeks. They are the evidence if a parent di
 
 ```bash
 ssh SERVER
-cd /opt/marksense && sudo -u marksense git pull && sudo -u marksense venv/bin/pip install -r requirements.lock
+cd /opt/marksense && sudo -u marksense git fetch --tags && sudo -u marksense git checkout v1.x.y   && sudo -u marksense venv/bin/pip install -r requirements.lock
 sudo systemctl restart marksense && curl -su admin https://marks.strivetothrive.com.au/healthz
 ```
 Never deploy on a mock day. If something breaks: `git checkout <previous tag>` and restart.

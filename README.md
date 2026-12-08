@@ -6,7 +6,7 @@ Mock-test OMR marking and parent reports: phone photo → marked sheet → PDF r
 
 | Layer | Choice | Why |
 |---|---|---|
-| Language | Python 3.12 | OpenCV, PDF and email all mature in one language |
+| Language | Python 3.12 (dev and server) | OpenCV, PDF and email all mature in one language |
 | Web | FastAPI + Jinja2 templates, plain CSS | Server-rendered pages, no JS build step, works on a phone browser |
 | Vision | OpenCV (headless on server) + NumPy | Corner detection, perspective warp, bubble fill ratio |
 | Photos | Pillow + pillow-heif | iPhone HEIC, EXIF rotation, resizing |
@@ -30,6 +30,7 @@ mailer.py         Gmail sending, test-mode redirect, unsubscribe header
 storage.py        students.csv, answer_keys/*.json, data/results/*.json
 skills.json       master skill list → practice tip
 templates/ static/
+tests/            unittest suite (stdlib only): reader, scoring, routes, approval flow, email
 tools/            csv_to_keys, validate_keys, make_patterns, compare_to_pattern,
                   print_personalised, go_live_check, seed_demo
 deploy/           systemd unit, Caddyfile, env example, backup.sh, server_setup.sh
@@ -38,13 +39,21 @@ deploy/           systemd unit, Caddyfile, env example, backup.sh, server_setup.
 ## Run locally
 
 ```bash
-python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
+python3.12 -m venv venv && source venv/bin/activate      # Windows: py -3.12 -m venv venv
+pip install -r requirements.lock                         # exact tested versions
 cp students.example.csv students.csv
 python3 make_sheet.py                 # -> omr_sheet.pdf
 python3 tools/seed_demo.py            # LOCAL ONLY: 10 demo mocks + students
-uvicorn app:app --reload --port 8000
+uvicorn app:app --port 8000              # restart after code changes (--reload is flaky on Windows)
+python -m unittest discover -s tests -t tests            # 38 tests, ~20 s, never touches real data
 ```
+
+Report flow: **Needs review → Ready → Approved → Sent**. Only Approved reports are emailed;
+a correction after approval puts the report back to Ready. Preview the email itself at
+`/reports/<test>/<upload>/email`.
+
+Email wording lives in `settings.py` (`EMAIL_SIGN_OFF`, `ENROL_URL`, `OFFER_TEXT`); the last two are
+placeholders and `go_live_check.py` fails until they are replaced.
 
 Email: `export GMAIL_ADDRESS=... GMAIL_APP_PASSWORD=... DEV_EMAIL=you@...`.
 Test mode is the default. Real parents only get mail when `SEND_ALL_TO=OFF`.

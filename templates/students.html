@@ -4,7 +4,10 @@
 {% block content %}
 <div class="page-head">
   <div><h1>Students</h1><p>{{ students|length }} enrolled</p></div>
-  <a class="btn" href="/students/new">+ Add student</a>
+  <div class="row-actions head-actions">
+    <a class="btn secondary" href="/sheets/blank.pdf" target="_blank">Download blank sheet</a>
+    <a class="btn" href="/students/new">+ Add student</a>
+  </div>
 </div>
 {% set removed = request.query_params.get("removed") %}
 {% if removed %}<div class="notice info" role="status">Student {{ removed }} was removed. Their marked sheets are kept. Added by mistake? Add them again with the same ID and their history comes back.</div>{% endif %}
@@ -18,8 +21,8 @@
     <td><a href="/students/{{ sid }}" class="person"><span class="avatar">{{ initials(s.name) }}</span>
         <span>{{ s.name }}<span class="sub num">{{ sid }}</span></span></a></td>
     <td>{{ s.batch }}</td>
-    <td class="muted hide-sm">{{ s.parent_email }}</td>
-    <td class="right">{% if s.opt_out %}<span class="tag">Opted out</span> {% endif %}<a class="btn secondary sm" href="/students/{{ sid }}/edit">Edit</a></td>
+    <td class="muted hide-sm">{{ s.parent_email }}{% if s.parent_email_2 %} <span class="tag" title="{{ s.parent_email_2 }}">+1</span>{% endif %}</td>
+    <td class="right">{% if s.opt_out %}<span class="tag">Opted out</span> {% endif %}<a class="btn secondary sm hide-sm" href="/students/{{ sid }}/sheet.pdf" target="_blank">Sheet</a> <a class="btn secondary sm" href="/students/{{ sid }}/edit">Edit</a></td>
   </tr>
   {% else %}
   <tr><td colspan="4" class="empty">No students yet. <a href="/students/new">Add the first one</a>.</td></tr>

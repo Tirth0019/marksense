@@ -2,11 +2,18 @@
 {% block title %}Reports{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Reports</h1><p>Preview and email parent reports for a test.</p></div>
+  <div><h1>Reports</h1><p>Preview each report, approve it, then email the approved ones.</p></div>
   {% if test and rows %}
-  <form method="post" action="/reports/{{ test }}/send-all" onsubmit="return confirm('Email every Ready report?')">
-    <button>Email all ready</button>
-  </form>
+  <div class="row-actions head-actions">
+    {% if n["Ready"] %}
+    <form method="post" action="/reports/{{ test }}/approve-all"
+          onsubmit='return confirm({{ ("Approve all " ~ n["Ready"] ~ " ready report(s) without previewing each one?")|tojson }})'>
+      <button class="secondary">Approve all ({{ n["Ready"] }})</button></form>
+    {% endif %}
+    <form method="post" action="/reports/{{ test }}/send-all"
+          onsubmit='return confirm({{ ("Email " ~ n["Approved"] ~ " approved report(s) to parents?")|tojson }})'>
+      <button {% if not n["Approved"] or not mail_ok %}disabled title="{{ 'Email is not set up yet (see Settings)' if not mail_ok else 'Approve reports first' }}"{% endif %}>Email approved ({{ n["Approved"] }})</button></form>
+  </div>
   {% endif %}
 </div>
 <form method="get" class="toolbar">
@@ -15,28 +22,42 @@
     {% for tid, k in keys.items() %}<option value="{{ tid }}" {% if tid == test %}selected{% endif %}>{{ k.title }} · {{ k.date }}</option>{% endfor %}
   </select>
 </form>
-{% if request.query_params.get("sending") %}<div class="notice info">Sending in the background. Refresh in a minute to see progress.</div>{% endif %}
+{% set qp = request.query_params %}
+{% if qp.get("sending") %}<div class="notice info" role="status">Sending approved reports in the background. Refresh in a minute to see progress.</div>{% endif %}
+{% if qp.get("approved") %}<div class="notice ok" role="status">Approved {{ qp.get("approved") }} report(s).</div>{% endif %}
 {% if test %}
+<div class="steps muted"><span><b>1</b> Preview</span><span><b>2</b> Approve</span><span><b>3</b> Email</span></div>
 <div class="card table-wrap">
 <table>
   <thead><tr><th>Student</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for r in rows %}
   {% set s = students.get(r.student_id, {}) %}
+  {% set base = "/reports/" ~ r.test_id ~ "/" ~ r.upload_id %}
   <tr>
     <td>{{ s.name or "Unknown" }}<span class="sub num">{{ r.student_id }}</span></td>
     <td><span class="status {{ r.status|lower|replace(' ', '-') }}"><span class="dot"></span>{{ r.status }}</span>
         {% if s.opt_out %} <span class="tag">Opted out</span>{% endif %}
+        {% if r.status == "Approved" and r.approved_by %}<span class="sub">by {{ r.approved_by }} · {{ r.approved_at[5:16].replace("T", " ") }}</span>{% endif %}
         {% if r.sent_at %}<span class="sub">{{ r.sent_at[:16].replace("T", " ") }} → {{ r.sent_to }}</span>{% endif %}
         {% if r.send_error %}<span class="err">Failed: {{ r.send_error }}</span>{% endif %}</td>
     <td class="right"><div class="row-actions">
-      <a class="btn secondary sm" href="/reports/{{ r.test_id }}/{{ r.upload_id }}/pdf" target="_blank">Preview<span class="hide-sm"> PDF</span></a>
-      <form method="post" action="/reports/{{ r.test_id }}/{{ r.upload_id }}/send" class="inline">
-        <button class="sm {{ 'secondary' if r.status == 'Sent' }}">{{ "Resend" if r.status == "Sent" else "Send" }}</button></form>
+      <a class="btn secondary sm" href="{{ base }}/pdf" target="_blank">Preview</a>
+      <a class="btn secondary sm hide-sm" href="{{ base }}/email" target="_blank" title="The email parents will receive">Email</a>
+      {% if r.status == "Ready" %}
+      <form method="post" action="{{ base }}/approve"><button class="sm">Approve</button></form>
+      {% elif r.status == "Approved" %}
+      <form method="post" action="{{ base }}/approve"><input type="hidden" name="undo" value="1"><button class="sm secondary">Undo</button></form>
+      <form method="post" action="{{ base }}/send"><button class="sm" {% if not mail_ok %}disabled title="Email is not set up yet"{% endif %}>Send</button></form>
+      {% else %}
+      <form method="post" action="{{ base }}/send"
+            onsubmit='return confirm({{ ("Send this report to " ~ (s.name or "this student") ~ "'s parents again?")|tojson }})'>
+        <button class="sm secondary" {% if not mail_ok %}disabled{% endif %}>Resend</button></form>
+      {% endif %}
     </div></td>
   </tr>
   {% else %}
-  <tr><td colspan="3" class="empty">No reports are ready for this test yet.</td></tr>
+  <tr><td colspan="3" class="empty">No reports are ready for this test yet. Sheets that need review appear here once they're fixed.</td></tr>
   {% endfor %}
   </tbody>
 </table>

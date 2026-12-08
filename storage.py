@@ -19,7 +19,8 @@ from pathlib import Path
 
 import settings
 
-STUDENT_FIELDS = ["student_id", "name", "parent_email", "batch", "opt_out"]
+# New columns go at the END so older students.csv files still load.
+STUDENT_FIELDS = ["student_id", "name", "parent_email", "batch", "opt_out", "parent_email_2"]
 STUDENT_BACKUPS_KEPT = 50
 
 # One worker process (deploy/marksense.service), so a thread lock is enough to stop
@@ -51,7 +52,10 @@ def load_students() -> dict[str, dict]:
         return {}
     # utf-8-sig: also reads files saved from Excel ("CSV UTF-8" adds a BOM)
     with open(settings.STUDENTS_CSV, newline="", encoding="utf-8-sig") as f:
-        return {r["student_id"].strip(): r for r in csv.DictReader(f) if (r.get("student_id") or "").strip()}
+        # every field always present: older files lack columns added later (parent_email_2)
+        return {r["student_id"].strip(): {**dict.fromkeys(STUDENT_FIELDS, ""),
+                                          **{k: (v or "") for k, v in r.items() if k}}
+                for r in csv.DictReader(f) if (r.get("student_id") or "").strip()}
 
 
 def _backup_students() -> None:
@@ -82,7 +86,7 @@ def save_students(students: dict[str, dict]) -> None:
 def next_student_id(students: dict[str, dict]) -> str:
     """Next free 6-digit ID (the ID is bubbled on the answer sheet)."""
     nums = [int(i) for i in students if i.isdigit() and len(i) == 6]
-    n = max(nums) + 1 if nums else 100001
+    n = max(nums) + 1 if nums else 200001  # 1000xx is reserved for seed_demo.py
     while f"{n:06d}" in students:
         n += 1
     return f"{n:06d}" if n <= 999999 else ""
@@ -96,6 +100,18 @@ def load_keys() -> dict[str, dict]:
         k = json.loads(p.read_text())
         keys[k["test_id"]] = k
     return dict(sorted(keys.items(), key=lambda kv: kv[1].get("date", "")))
+
+
+def next_mock(test_id: str) -> dict | None:
+    """The first answer key dated after this one: "the next mock" in parent emails."""
+    keys = load_keys()
+    date = keys.get(test_id, {}).get("date", "")
+    later = [k for k in keys.values() if k.get("date", "") > date]
+    return later[0] if date and later else None
+
+
+def parent_emails(student: dict) -> list[str]:
+    return [e for e in (student.get("parent_email", ""), student.get("parent_email_2", "")) if e]
 
 
 def load_key(test_id: str) -> dict:

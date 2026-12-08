@@ -6,6 +6,7 @@ On the server: systemd runs it on 127.0.0.1:8000 behind Caddy (HTTPS + login).
 Auth is NOT handled here: Caddy's basic_auth protects every route, including
 /files. Never expose port 8000 directly.
 """
+import io
 import json
 import re
 import logging
@@ -16,12 +17,13 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 import image_io
 import mailer
+import make_sheet
 import marking
 import omr_reader
 import report
@@ -98,9 +100,18 @@ def back(url: str) -> RedirectResponse:
 
 
 # ---------------------------------------------------------------- status logic
+STATUSES = ["Needs review", "Ready", "Approved", "Sent", "Retake photo"]
+SENDABLE = ("Approved", "Sent")        # Sent = a resend
+PREVIEWABLE = ("Ready", "Approved", "Sent")
+
+
 def refresh_status(r: dict) -> None:
+    """Recompute Needs review / Ready. Runs after every change to a sheet, so a
+    correction made after approval puts the report back to Ready for a fresh look."""
     if r["status"] in ("Retake photo", "Sent"):
         return
+    r.pop("approved_at", None)
+    r.pop("approved_by", None)
     students = storage.load_students()
     problems = marking.unresolved_flags(r)
     sid = r.get("student_id")
@@ -118,7 +129,7 @@ def refresh_status(r: dict) -> None:
 def dashboard(request: Request):
     keys = storage.load_keys()
     results = storage.list_results()
-    counts = {t: {"Ready": 0, "Needs review": 0, "Retake photo": 0, "Sent": 0} for t in keys}
+    counts = {t: dict.fromkeys(STATUSES, 0) for t in keys}
     for r in results:
         counts.setdefault(r["test_id"], {}).setdefault(r["status"], 0)
         counts[r["test_id"]][r["status"]] += 1
@@ -242,6 +253,7 @@ def _clean_student(form, students: dict, student_id: str | None) -> tuple[dict, 
 
     s = {"student_id": student_id or text("student_id", 6), "name": text("name", 80),
          "parent_email": text("parent_email", 120).lower(), "batch": text("batch", 40),
+         "parent_email_2": text("parent_email_2", 120).lower(),
          "opt_out": "yes" if form.get("opt_out") else ""}
     errors = {}
     if not student_id:
@@ -253,6 +265,10 @@ def _clean_student(form, students: dict, student_id: str | None) -> tuple[dict, 
         errors["name"] = "Enter the student's name."
     if not EMAIL_RE.match(s["parent_email"]):
         errors["parent_email"] = "Enter one valid email address, e.g. parent@gmail.com."
+    if s["parent_email_2"] and not EMAIL_RE.match(s["parent_email_2"]):
+        errors["parent_email_2"] = "Enter one valid email address, or leave this empty."
+    elif s["parent_email_2"] and s["parent_email_2"] == s["parent_email"]:
+        errors["parent_email_2"] = "This is the same as the first email."
     for f in ("name", "batch"):  # stops formulas running if the CSV is opened in Excel
         if s[f][:1] in ("=", "+", "-", "@"):
             errors[f] = "Can't start with = + - or @."
@@ -334,7 +350,7 @@ def student_profile(request: Request, student_id: str):
     if not s:
         raise HTTPException(404)
     results = [r for r in storage.results_for_student(student_id) if r["status"] != "Retake photo"]
-    unsent = sum(r["status"] in ("Ready", "Needs review") for r in results)
+    unsent = sum(r["status"] in ("Ready", "Needs review", "Approved") for r in results)
     return render(request, "student.html", s=s, progress=marking.progress(student_id),
                   n_results=len(results), n_unsent=unsent)
 
@@ -343,9 +359,13 @@ def student_profile(request: Request, student_id: str):
 @app.get("/reports", response_class=HTMLResponse)
 def reports(request: Request, test: str | None = None):
     keys = storage.load_keys()
-    rows = [r for r in storage.list_results(test) if r["status"] in ("Ready", "Sent")] if test else []
-    return render(request, "reports.html", keys=keys, test=test, rows=rows,
-                  students=storage.load_students())
+    rows = [r for r in storage.list_results(test) if r["status"] in PREVIEWABLE] if test else []
+    order = {s: i for i, s in enumerate(STATUSES)}
+    rows.sort(key=lambda r: (order[r["status"]], r.get("student_id") or ""))
+    n = {st: sum(r["status"] == st for r in rows) for st in PREVIEWABLE}
+    return render(request, "reports.html", keys=keys, test=test, rows=rows, n=n,
+                  students=storage.load_students(),
+                  mail_ok=bool(settings.GMAIL_ADDRESS and settings.GMAIL_APP_PASSWORD))
 
 
 def _report_pdf(r: dict) -> Path:
@@ -356,9 +376,53 @@ def _report_pdf(r: dict) -> Path:
 @app.get("/reports/{test_id}/{upload_id}/pdf")
 def report_preview(test_id: str, upload_id: str):
     r = storage.load_result(test_id, upload_id)
-    if r["status"] not in ("Ready", "Sent"):
+    if r["status"] not in PREVIEWABLE:
         raise HTTPException(400, "Resolve the review first")
-    return FileResponse(_report_pdf(r), media_type="application/pdf")
+    return FileResponse(_report_pdf(r), media_type="application/pdf",
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.get("/reports/{test_id}/{upload_id}/email", response_class=HTMLResponse)
+def report_email_preview(test_id: str, upload_id: str):
+    """The HTML email exactly as parents will see it (logo from /static instead of cid:)."""
+    r = storage.load_result(test_id, upload_id)
+    s = storage.load_students().get(r.get("student_id"), {})
+    key = storage.load_key(test_id)
+    return HTMLResponse(mailer.html_body(s.get("name", r.get("student_id") or ""), key["title"],
+                                         storage.next_mock(test_id), static_url("logo.jpg")))
+
+
+@app.post("/reports/{test_id}/{upload_id}/approve")
+def report_approve(request: Request, test_id: str, upload_id: str, undo: str | None = Form(None)):
+    r = storage.load_result(test_id, upload_id)
+    if undo:
+        if r["status"] != "Approved":
+            raise HTTPException(409, "Only an approved report can be un-approved")
+        r["status"] = "Ready"
+        r.pop("approved_at", None), r.pop("approved_by", None)
+    else:
+        if r["status"] != "Ready":
+            raise HTTPException(409, f"Only a Ready report can be approved (this one is {r['status']})")
+        r["status"] = "Approved"
+        r["approved_at"] = storage.now_iso()
+        r["approved_by"] = request.headers.get("x-remote-user", "local")
+    storage.save_result(r)
+    audit(request, "unapprove" if undo else "approve", test=test_id, upload=upload_id,
+          student=r.get("student_id"))
+    return back(f"/reports?test={test_id}")
+
+
+@app.post("/reports/{test_id}/approve-all")
+def report_approve_all(request: Request, test_id: str):
+    done = []
+    for r in storage.list_results(test_id):
+        if r["status"] == "Ready":
+            r["status"], r["approved_at"] = "Approved", storage.now_iso()
+            r["approved_by"] = request.headers.get("x-remote-user", "local")
+            storage.save_result(r)
+            done.append(r["upload_id"])
+    audit(request, "approve-all", test=test_id, count=len(done))
+    return back(f"/reports?test={test_id}&approved={len(done)}")
 
 
 def _send(r: dict, students: dict, request: Request | None) -> None:
@@ -370,7 +434,8 @@ def _send(r: dict, students: dict, request: Request | None) -> None:
         f"{r['student_id']}-{time.strftime('%Y%m%d-%H%M%S')}.pdf"
     sent_copy.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(pdf, sent_copy)
-    r["sent_to"] = mailer.send_report(s["parent_email"], s["name"], key["title"], sent_copy)
+    r["sent_to"] = mailer.send_report(storage.parent_emails(s), s["name"], key["title"], sent_copy,
+                                      storage.next_mock(r["test_id"]))
     r["sent_at"], r["status"], r["send_error"] = storage.now_iso(), "Sent", None
     r["sent_pdf"] = str(sent_copy.relative_to(settings.DATA_DIR))
     r["sent_score"] = marking.score(r, key)["total"]
@@ -381,8 +446,8 @@ def _send(r: dict, students: dict, request: Request | None) -> None:
 @app.post("/reports/{test_id}/{upload_id}/send")
 def report_send(request: Request, test_id: str, upload_id: str):
     r = storage.load_result(test_id, upload_id)
-    if r["status"] not in ("Ready", "Sent"):
-        raise HTTPException(400, "Resolve the review first")
+    if r["status"] not in SENDABLE:
+        raise HTTPException(400, "Approve the report before sending it")
     students = storage.load_students()
     if r.get("student_id") not in students:
         raise HTTPException(400, "This student is no longer on the student list. Add them back to send.")
@@ -401,7 +466,7 @@ def _send_all_job(test_id: str, user: str) -> None:
         students = storage.load_students()
         for r in storage.list_results(test_id):
             s = students.get(r.get("student_id"), {})
-            if r["status"] != "Ready" or not s or s.get("opt_out"):  # not s: removed student
+            if r["status"] != "Approved" or not s or s.get("opt_out"):  # not s: removed student
                 continue
             try:
                 _send(r, students, None)
@@ -443,6 +508,27 @@ def files(rel_path: str, w: int | None = None):
         path = image_io.preview(path, w)
     # children's data: browser-only cache, never shared caches
     return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
+
+
+def _pdf(pages: list[dict] | None, filename: str) -> Response:
+    buf = io.BytesIO()
+    make_sheet.draw(buf, pages)
+    return Response(buf.getvalue(), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{filename}"'})
+
+
+@app.get("/sheets/blank.pdf")
+def sheet_blank():
+    return _pdf(None, "answer-sheet-blank.pdf")
+
+
+@app.get("/students/{student_id}/sheet.pdf")
+def sheet_for_student(student_id: str):
+    """Name printed and ID bubbles pre-filled: removes mis-bubbled IDs."""
+    s = storage.load_students().get(student_id)
+    if not s:
+        raise HTTPException(404)
+    return _pdf([{"id": s["student_id"], "name": s["name"]}], f"answer-sheet-{student_id}.pdf")
 
 
 @app.get("/healthz")

@@ -34,6 +34,12 @@
       <span class="hint">Reports are emailed here after each mock.</span>{{ err("parent_email") }}
     </label>
 
+    <label>Second parent email <span class="muted" style="font-weight:400">(optional)</span>
+      <input name="parent_email_2" type="email" value="{{ s.parent_email_2 or '' }}" inputmode="email" autocomplete="off"
+             autocapitalize="off" spellcheck="false" maxlength="120" {% if errors.parent_email_2 %}class="invalid" aria-invalid="true"{% endif %}>
+      <span class="hint">Both parents get the same email.</span>{{ err("parent_email_2") }}
+    </label>
+
     <label>Batch <span class="muted" style="font-weight:400">(optional)</span>
       <input name="batch" value="{{ s.batch or '' }}" list="batches" autocomplete="off" maxlength="40" placeholder="e.g. Sat AM"
              {% if errors.batch %}class="invalid"{% endif %}>

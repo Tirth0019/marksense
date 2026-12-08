@@ -1,0 +1,72 @@
+"""The parent email: HTML + plain text, embedded logo, PDF, both parents, test mode."""
+import unittest
+from unittest import mock
+
+import support
+
+import mailer
+import settings
+
+NEXT = {"date": "2027-02-14", "title": "Mock 2"}
+
+
+class EmailTest(unittest.TestCase):
+    def setUp(self):
+        support.reset()
+        self.pdf = support.TMP / "report.pdf"
+        self.pdf.write_bytes(b"%PDF-1.4 fake")
+
+    def build(self, to=("mum@x.com", "dad@x.com"), name="Ava Lee", next_mock=NEXT):
+        return mailer.build_message(list(to), name, "Mock 1", self.pdf, next_mock)
+
+    def test_structure_html_text_logo_and_pdf(self):
+        msg, _ = self.build()
+        self.assertEqual(msg.get_content_type(), "multipart/mixed")
+        text = msg.get_body(("plain",)).get_content()
+        html_part = msg.get_body(("html",))
+        html = html_part.get_content()
+        logo = [p for p in msg.walk() if p.get_content_type() == "image/jpeg"]
+        self.assertEqual(len(logo), 1)
+        cid = logo[0]["Content-ID"].strip("<>")
+        self.assertIn(f'src="cid:{cid}"', html)                             # logo embedded, not linked
+        attachments = [p for p in msg.iter_attachments() if p.get_content_type() == "application/pdf"]
+        self.assertEqual(attachments[0].get_filename(), "report.pdf")
+        for body in (text, html):
+            self.assertIn("Ava", body)
+            self.assertIn("Sunday 14 February 2027", body)                 # next mock date
+            self.assertIn(f"The {settings.CENTRE_NAME} team", body)        # sign-off
+            self.assertIn("Unsubscribe", body)
+        self.assertIn(settings.ENROL_URL, text)
+
+    def test_test_mode_redirects_and_names_both_parents(self):
+        msg, to = self.build()
+        self.assertEqual(to, ["dev@test.local"])
+        self.assertEqual(msg["To"], "dev@test.local")
+        self.assertIn("[TEST to mum@x.com, dad@x.com]", msg["Subject"])
+
+    def test_live_mode_sends_to_both_parents(self):
+        with mock.patch.object(settings, "SEND_ALL_TO", "OFF"):
+            msg, to = self.build()
+        self.assertEqual(to, ["mum@x.com", "dad@x.com"])
+        self.assertEqual(msg["Subject"], "Ava Lee - Mock 1 report")
+
+    def test_html_escapes_names(self):
+        msg, _ = self.build(name="<script>x</script> Lee")
+        html = msg.get_body(("html",)).get_content()
+        self.assertNotIn("<script>", html)
+        self.assertIn("&lt;script&gt;", html)
+
+    def test_no_next_mock_and_no_offer_leaves_the_block_out(self):
+        with mock.patch.object(settings, "OFFER_TEXT", ""), mock.patch.object(settings, "ENROL_URL", ""):
+            msg, _ = self.build(next_mock=None)
+        html = msg.get_body(("html",)).get_content()
+        self.assertNotIn("Next mock", html)
+        self.assertNotIn(settings.ENROL_BUTTON, html)
+
+    def test_send_needs_configuration(self):
+        with self.assertRaises(mailer.MailNotConfigured):
+            mailer.send_report(["mum@x.com"], "Ava", "Mock 1", self.pdf)
+
+
+if __name__ == "__main__":
+    unittest.main()

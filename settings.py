@@ -87,6 +87,15 @@ SEND_ALL_TO = os.environ.get("SEND_ALL_TO", "")
 DEV_EMAIL = os.environ.get("DEV_EMAIL", "you@example.com")
 
 
+# --- Parent email content -----------------------------------------------------
+# PLACEHOLDERS until the client sends the real wording and link.
+# go_live_check.py FAILS while either still contains "PLACEHOLDER".
+EMAIL_SIGN_OFF = f"The {CENTRE_NAME} team"
+ENROL_URL = "https://strivetothrive.com.au/PLACEHOLDER-enrol"
+ENROL_BUTTON = "Book the next mock"
+OFFER_TEXT = "PLACEHOLDER: the client's offer for the next mock goes here."
+
+
 def redirect_address() -> str | None:
     """Where all mail goes in test mode, or None when live."""
     if SEND_ALL_TO.upper() == "OFF":

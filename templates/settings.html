@@ -13,6 +13,9 @@
     <span class="status {{ 'ready' if mail_ok else 'retake-photo' }}" style="margin-left:.5rem"><span class="dot"></span>{{ "Password configured" if mail_ok else "Password not configured" }}</span></dd>
   <dt>Mode</dt><dd>{% if redirect %}<span class="status needs-review"><span class="dot"></span>Test mode</span> <span class="muted">· all mail goes to {{ redirect }}</span>
     {% else %}<span class="status ready"><span class="dot"></span>Live</span> <span class="muted">· mail goes to parents</span>{% endif %}</dd>
+  <dt>Email sign-off</dt><dd>{{ settings.EMAIL_SIGN_OFF }}</dd>
+  <dt>Enrol link</dt><dd>{{ settings.ENROL_URL or "None" }}{% if "PLACEHOLDER" in settings.ENROL_URL %} <span class="tag">Placeholder</span>{% endif %}</dd>
+  <dt>Offer text</dt><dd>{{ settings.OFFER_TEXT or "None" }}{% if "PLACEHOLDER" in settings.OFFER_TEXT %} <span class="tag">Placeholder</span>{% endif %}</dd>
 </dl>
 </div>
 {% endblock %}
