@@ -8,9 +8,10 @@
     <span class="avatar lg">{% for w in s.name.split()[:2] %}{{ w[0]|upper }}{% endfor %}</span>
     <div><p><a href="/students" class="muted" style="text-decoration:none">← Students</a></p>
       <h1>{{ s.name }}</h1><p class="num">{{ s.student_id }}{% if s.batch %} · {{ s.batch }}{% endif %}{% if s.opt_out %} · <span class="tag">Opted out</span>{% endif %}</p>
-      <p class="muted">{{ s.parent_email }}</p></div>
+      <p class="muted">{{ s.parent_email }}{% if s.parent_email_2 %} · {{ s.parent_email_2 }}{% endif %}</p></div>
   </div>
   <div class="row-actions head-actions">
+    <a class="btn secondary" href="/students/{{ s.student_id }}/sheet.pdf" target="_blank" title="Name printed, ID bubbles pre-filled">Print sheet</a>
     <a class="btn secondary" href="/students/{{ s.student_id }}/edit">Edit</a>
     <form method="post" action="/students/{{ s.student_id }}/delete"
           onsubmit='return confirm({{ ('Remove ' ~ s.name ~ ' from the student list?' ~ ('\n\nThey have ' ~ n_unsent ~ ' report(s) not yet sent. Those will not be emailed.' if n_unsent else '') ~ ('\n\nTheir ' ~ n_results ~ ' marked sheet(s) are kept.' if n_results else ''))|tojson }})'>

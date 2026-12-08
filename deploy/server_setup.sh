@@ -16,7 +16,7 @@ id marksense >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin
 git clone "$REPO_URL" /opt/marksense
 cd /opt/marksense
 python3 -m venv venv
-venv/bin/pip install -r requirements.txt
+venv/bin/pip install -r requirements.lock   # exact tested versions
 chown -R marksense:marksense /opt/marksense
 
 # timezone = client's (Perth) so cron and log times match her day

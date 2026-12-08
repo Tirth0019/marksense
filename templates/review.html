@@ -6,6 +6,7 @@
     <h1>Review sheet</h1></div>
   <span class="status {{ r.status|lower|replace(' ', '-') }}"><span class="dot"></span>{{ r.status }}</span>
 </div>
+{% if r.status == "Approved" %}<div class="notice info">This report is approved. Saving a change sends it back to Ready, so it needs approving again.</div>{% endif %}
 {% if r.problems %}<div class="notice warn">To fix: {{ r.problems|join(" · ") }}</div>{% endif %}
 <div class="split">
   <div class="card sheet-frame">{% if r.debug %}<a href="/files/{{ r.debug }}" target="_blank" title="Open full size"><img class="sheet"

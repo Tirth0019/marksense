@@ -3,6 +3,7 @@
 {% block content %}
 <div class="page-head">
   <div><h1>Scan sheets</h1><p>Upload phone photos of completed answer sheets. They're marked straight away.</p></div>
+  <a class="btn secondary" href="/sheets/blank.pdf" target="_blank">Blank sheet</a>
 </div>
 <form method="post" action="/scan" enctype="multipart/form-data" class="card" data-upload data-max-side="{{ settings.MAX_LONG_SIDE }}">
   <div class="card-body">

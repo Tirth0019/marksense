@@ -36,13 +36,17 @@ students = storage.load_students()
 check("student list loaded", len(students) > 0, "load students.csv")
 bad_ids = [s for s in students if not re.fullmatch(r"\d{6}", s)]
 check("student IDs are 6 digits", not bad_ids, f"fix: {bad_ids[:5]}")
-bad_mail = [s["student_id"] for s in students.values() if not EMAIL.match(s.get("parent_email", ""))]
+bad_mail = [s["student_id"] for s in students.values() if not EMAIL.match(s.get("parent_email", ""))
+            or (s.get("parent_email_2") and not EMAIL.match(s["parent_email_2"]))]
 check("parent emails look valid", not bad_mail, f"fix: {bad_mail[:5]}")
 demo = [s for s in students if s.startswith("1000")] + \
        [r["upload_id"] for r in storage.list_results() if r["upload_id"].startswith("demo")]
 check("no demo data", not demo, "remove demo students/results (seed_demo.py output)")
 
 # Email + ops
+placeholders = [n for n in ("ENROL_URL", "OFFER_TEXT") if "PLACEHOLDER" in getattr(settings, n)]
+check("email wording from the client", not placeholders,
+      f"replace the placeholder {', '.join(placeholders)} in settings.py (or set it to \"\" to leave it out)")
 check("email password set", bool(settings.GMAIL_APP_PASSWORD), "set GMAIL_APP_PASSWORD in /etc/marksense.env")
 check("live mode (SEND_ALL_TO=OFF)", settings.redirect_address() is None,
       "still in test mode - fine until the client's written OK (C13)", warn_only=True)
