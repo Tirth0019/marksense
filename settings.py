@@ -112,7 +112,7 @@ MIN_GAP = 0.20           # top fill must beat runner-up by this much
 MAX_LONG_SIDE = 3000     # shrink huge phone photos (step 2.5)
 
 # --- Email (C9): Brevo SMTP relay -------------------------------------------
-# Port 587 = STARTTLS (default). 465 = implicit TLS. Credentials only from the environment.
+# Port 587 or 2525 = STARTTLS (587 default). 465 = implicit TLS. DigitalOcean blocks 587 and 465: the server uses 2525. Credentials only from the environment.
 SMTP_HOST = os.environ.get("SMTP_HOST", "smtp-relay.brevo.com")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
 SMTP_USERNAME = os.environ.get("SMTP_USERNAME", "")       # Brevo: the SMTP login shown in Brevo
