@@ -45,7 +45,7 @@ cp students.example.csv students.csv
 python3 make_sheet.py                 # -> omr_sheet.pdf
 python3 tools/seed_demo.py            # LOCAL ONLY: 10 demo mocks + students
 uvicorn app:app --port 8000              # restart after code changes (--reload is flaky on Windows)
-python -m unittest discover -s tests -t tests            # 69 tests, never touches real data
+python -m unittest discover -s tests -t tests            # 86 tests, never touches real data
 ```
 
 Report flow: **Needs review / Uploaded → Verified (a person checked every answer) → Approved
@@ -61,7 +61,8 @@ placeholders and `go_live_check.py` fails until they are replaced.
 
 Email (Brevo SMTP relay, port 587 + STARTTLS): `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`,
 `MAIL_FROM_NAME`, `REPLY_TO`, `DEV_EMAIL`. `SERVICE_MODE` = `active` | `readonly` | `paused`.
-Test mode is the default. Real parents only get mail when `SEND_ALL_TO=OFF`.
+Test mode is the default. Real parents only get mail after a `GO_LIVE_USERS` login (default `shivanshi`)
+presses **Start emailing parents** on Settings (typed confirmation, audited, reversible).
 
 ## Plan step → file
 
@@ -98,4 +99,5 @@ Read **PRODUCTION.md**: server setup, mock-day process, go-live gate, incident p
 
 Confirmed with the client: 3 × 35 questions, options A–D, sender admin@strivetothrive.com.au.
 Bands from the client: Excellent 235+, Good 210–234, Developing below 210 (`BANDS_OUT_OF = 400`).
-Still open: how the 400 is split (`SCORING_CONFIRMED`), and her approval of the DRAFT skill tips.
+Scoring confirmed: RC, QR, AR each correct ÷ 35 × 100, Writing out of 100 by hand, total 400.
+Still open: her approval of the DRAFT skill tips (parents never see the prefix).

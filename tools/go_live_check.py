@@ -26,8 +26,8 @@ def check(name, ok, fix, warn_only=False):
 key_warns: list[str] = []
 key_errs = validate(key_warns)
 check("answer keys valid", not key_errs, f"{len(key_errs)} problems - run tools/validate_keys.py")
-check("every section has a paper in every mock", not key_warns,
-      f"{len(key_warns)} section(s) not mapped yet - run tools/validate_keys.py", warn_only=True)
+check("answer keys complete (every section mapped, every mock dated)", not key_warns,
+      f"{len(key_warns)} warning(s) - run tools/validate_keys.py", warn_only=True)
 check("scoring split confirmed by client", settings.SCORING_CONFIRMED,
       "confirm how the total is made up, update SECTIONS/WRITING marks, set SCORING_CONFIRMED = True")
 check("bands confirmed by client", settings.BANDS_CONFIRMED,
@@ -59,7 +59,7 @@ check("email login set (Brevo SMTP)", settings.mail_configured(),
       "set SMTP_USERNAME, SMTP_PASSWORD and MAIL_FROM in /etc/marksense.env")
 check("service mode active", settings.SERVICE_MODE == "active",
       f"SERVICE_MODE is {settings.SERVICE_MODE!r} in /etc/marksense.env", warn_only=True)
-check("live mode (SEND_ALL_TO=OFF)", settings.redirect_address() is None,
+check("parent emails switched on (Settings page)", settings.is_live(),
       "still in test mode - fine until the client's written OK (C13)", warn_only=True)
 backups = sorted(Path("/backups").glob("marksense-*.tar.gz"))
 fresh = backups and time.time() - backups[-1].stat().st_mtime < 36 * 3600

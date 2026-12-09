@@ -8,6 +8,8 @@ Which papers make up which mock comes from a small mapping CSV (see mocks_templa
     mock,title,date,RC,QR,AR
     1,Mock 1,2027-02-07,Reading Paper 1,,
 A section left empty is simply not marked yet (its score shows "not marked").
+The date may be left empty while it isn't decided: mocks are then ordered by mock number.
+The bank's section can be the code (RC), the label, or a bank name from settings (e.g. "Reading").
 
     python tools/import_bank.py --mocks mocks.csv bank_reading.csv [bank_qr.csv ...] --dry-run
     python tools/import_bank.py --mocks mocks.csv bank_reading.csv            # writes keys
@@ -20,6 +22,7 @@ import csv
 import json
 import sys
 from collections import defaultdict
+from datetime import date
 from pathlib import Path
 
 import _path  # noqa: F401
@@ -49,6 +52,7 @@ def load_bank(paths: list[str], errs: list[str]) -> dict[str, dict]:
     lookup = _section_lookup()
     skills = storage.load_skills()
     papers: dict[str, dict] = {}
+    unknown: dict[str, list[str]] = defaultdict(list)  # skill -> rows (reported once per skill)
     for path in paths:
         rows = _read(path)
         missing = BANK_COLUMNS - set(rows[0].keys() if rows else [])
@@ -82,7 +86,7 @@ def load_bank(paths: list[str], errs: list[str]) -> dict[str, dict]:
             if not skill.strip():
                 errs.append(f"{where}: no skill")
             elif skill not in skills:
-                errs.append(f"{where}: skill {skill!r} not in skills.json")
+                unknown[skill].append(where)
             if q in p["items"]:
                 errs.append(f"{where}: {paper} question {q} appears twice")
             item = {"q": q, "answer": answer, "skill": skill}
@@ -90,6 +94,8 @@ def load_bank(paths: list[str], errs: list[str]) -> dict[str, dict]:
                 item["id"] = r["question_id"].strip()
             item.update({m: r[m].strip() for m in META if r.get(m, "").strip()})
             p["items"][q] = item
+    for skill, rows in unknown.items():
+        errs.append(f"skill {skill!r} not in skills.json ({len(rows)} row(s), first: {rows[0]})")
     for paper, p in papers.items():
         nums = sorted(p["items"])
         if nums != list(range(1, settings.QUESTIONS_PER_SECTION + 1)):
@@ -106,6 +112,14 @@ def _ranges(nums: list[int]) -> str:
             out.append(f"{start}" if start == a else f"{start}-{a}")
             start = b
     return ", ".join(out)
+
+
+def _is_date(text: str) -> bool:
+    try:
+        date.fromisoformat(text)
+        return len(text) == 10
+    except ValueError:
+        return False
 
 
 def build_keys(mocks_csv: str, papers: dict[str, dict], errs: list[str], warns: list[str]) -> list[dict]:
@@ -126,10 +140,13 @@ def build_keys(mocks_csv: str, papers: dict[str, dict], errs: list[str], warns: 
             errs.append(f"{where}: mock must be letters/numbers, e.g. 1")
             continue
         if not r["date"]:
-            errs.append(f"{where}: no date (YYYY-MM-DD)")
+            warns.append(f"mock {mock}: no date yet, so mocks are ordered by number")
+        elif not _is_date(r["date"]):
+            errs.append(f"{where}: date {r['date']!r} is not YYYY-MM-DD")
         elif r["date"] in dates:
             errs.append(f"{where}: same date as mock {dates[r['date']]}")
-        dates[r["date"]] = mock
+        else:
+            dates[r["date"]] = mock
         key = {"test_id": f"mock_test_{mock}", "title": r["title"] or f"Mock {mock}",
                "date": r["date"], "sections": {}, "papers": {}}
         for code in codes:

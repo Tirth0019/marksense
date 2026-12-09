@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 import charts
+import guide
 import corrections
 import image_io
 import mailer
@@ -734,10 +735,35 @@ def report_send_all(request: Request, test_id: str, tasks: BackgroundTasks):
 
 # ---------------------------------------------------------------- settings + files
 @app.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request):
+def settings_page(request: Request, error: str | None = None):
     return render(request, "settings.html",
                   mail_ok=settings.mail_configured(),
-                  redirect=settings.redirect_address())
+                  redirect=settings.redirect_address(),
+                  live=settings.live_state(),
+                  can_go_live=_user(request) in settings.GO_LIVE_USERS,
+                  error=error)
+
+
+@app.post("/settings/live")
+async def settings_live(request: Request):
+    """The go-live switch: only GO_LIVE_USERS, typed confirmation to turn on, audited, reversible."""
+    user = _user(request)
+    if user not in settings.GO_LIVE_USERS:
+        raise HTTPException(403, "Only the centre's admin login can switch parent emails on or off")
+    form = await request.form()
+    turn_on = form.get("action") == "on"
+    if turn_on:
+        if not settings.mail_configured():
+            return back("/settings?error=Email+is+not+set+up+yet,+so+parent+emails+can't+start.")
+        if (form.get("confirm") or "").strip().upper() != settings.GO_LIVE_PHRASE:
+            return back(f"/settings?error=Type+{settings.GO_LIVE_PHRASE.replace(' ', '+')}+to+confirm.")
+    before = settings.is_live()
+    state = {"live": turn_on, "by": user, "at": storage.now_iso()}
+    tmp = settings.LIVE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state))
+    tmp.replace(settings.LIVE_FILE)
+    audit(request, "go-live" if turn_on else "go-live-off", before=before, after=turn_on)
+    return back("/settings?live=" + ("on" if turn_on else "off"))
 
 
 PREVIEW_WIDTHS = {800, 1200}
@@ -759,6 +785,14 @@ def _pdf(pages: list[dict] | None, filename: str) -> Response:
     make_sheet.draw(buf, pages)
     return Response(buf.getvalue(), media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{filename}"'})
+
+
+@app.get("/guide.pdf")
+def mock_day_guide():
+    buf = io.BytesIO()
+    guide.build_guide(buf)
+    return Response(buf.getvalue(), media_type="application/pdf",
+                    headers={"Content-Disposition": 'inline; filename="mock-day-guide.pdf"'})
 
 
 @app.get("/sheets/blank.pdf")

@@ -36,8 +36,8 @@
     <nav class="nav-top" aria-label="Main">{{ navlinks() }}</nav>
   </div>
 </header>
-{% if settings.redirect_address() %}
-<div class="testmode">Test mode · email goes to <strong>{{ settings.redirect_address() }}</strong></div>
+{% if not settings.is_live() %}
+<div class="testmode">Test mode · {% if settings.redirect_address() %}email goes to <strong>{{ settings.redirect_address() }}</strong>{% else %}no test address set, nothing is sent{% endif %}</div>
 {% endif %}
 {% if settings.SERVICE_MODE == "readonly" %}
 <div class="onhold" role="status">Account on hold · view and download only. Please contact {{ settings.SERVICE_CONTACT or "your MarkSense provider" }}.</div>

@@ -155,5 +155,43 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual(storage.load_result("mock_test_1", "a")["status"], "Uploaded")
 
 
+class MockOrderTest(unittest.TestCase):
+    def setUp(self):
+        support.reset()
+
+    def test_by_date_when_every_mock_has_one(self):
+        support.make_key("mock_test_2", "2027-01-10")
+        support.make_key("mock_test_1", "2027-01-24")      # held later, despite the number
+        self.assertEqual(list(storage.load_keys()), ["mock_test_2", "mock_test_1"])
+
+    def test_by_number_when_a_mock_has_no_date(self):
+        support.make_key("mock_test_10", "")
+        support.make_key("mock_test_2", "")
+        support.make_key("mock_test_1", "2026-12-20")
+        self.assertEqual(list(storage.load_keys()), ["mock_test_1", "mock_test_2", "mock_test_10"])
+        self.assertIsNone(storage.next_mock("mock_test_1"))     # undated: never announced in an email
+        support.make_key("mock_test_2", "2027-01-10")
+        self.assertEqual(storage.next_mock("mock_test_1")["date"], "2027-01-10")
+
+    def test_progress_follows_mock_order_and_stops_at_its_own_mock(self):
+        support.make_key("mock_test_1", "2026-12-20")
+        support.make_key("mock_test_2", "")
+        support.make_key("mock_test_3", "")
+        for t in ("mock_test_1", "mock_test_2", "mock_test_3"):
+            support.make_result(t, t, "200001", status="Verified", writing=50)
+        self.assertEqual([r["test_id"] for r in marking.progress("200001")],
+                         ["mock_test_1", "mock_test_2", "mock_test_3"])
+        self.assertEqual([r["test_id"] for r in marking.progress("200001", up_to_test="mock_test_2")],
+                         ["mock_test_1", "mock_test_2"])
+
+    def test_confirmed_scoring(self):
+        self.assertTrue(settings.SCORING_CONFIRMED and settings.BANDS_CONFIRMED)
+        self.assertEqual(settings.max_total(), 400)
+        self.assertEqual([s["label"] for s in settings.SECTIONS] + [settings.WRITING["label"]],
+                         ["Reading Comprehension", "Quantitative Reasoning", "Abstract Reasoning", "Writing"])
+        self.assertEqual([settings.band_for(t)[0] for t in (235, 234.9, 210, 209.9)],
+                         ["Excellent", "Good", "Good", "Developing"])
+
+
 if __name__ == "__main__":
     unittest.main()

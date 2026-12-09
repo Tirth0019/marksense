@@ -1,5 +1,6 @@
 """Web routes: student add/edit/remove, printable sheets, and the Approved flow."""
 import csv
+import json
 import unittest
 from unittest import mock
 
@@ -373,6 +374,93 @@ class ServiceModeTest(unittest.TestCase):
         self.assertEqual(len(lines), 2)
         self.assertIn('"before": "active", "after": "readonly"', lines[0])
         self.assertIn('"before": "readonly", "after": "active"', lines[1])
+
+
+class GoLiveTest(unittest.TestCase):
+    """Only the centre's admin login can start parent emails; typed confirmation; audited; reversible."""
+
+    def setUp(self):
+        support.reset()
+        for p in (mock.patch.object(settings, "SMTP_USERNAME", "relay-user"),
+                  mock.patch.object(settings, "SMTP_PASSWORD", "relay-key")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def go(self, user="shivanshi", **data):
+        return call(app.app, "POST", "/settings/live", data, user=user)
+
+    def test_only_go_live_users_see_and_use_the_switch(self):
+        self.assertIn("Start emailing parents", call(app.app, "GET", "/settings", user="shivanshi").text)
+        for user in ("admin", "helpdesk", None):
+            with self.subTest(user):
+                self.assertNotIn("Start emailing parents", call(app.app, "GET", "/settings", user=user).text)
+                self.assertEqual(self.go(user, action="on", confirm="START EMAILING").status, 403)
+        self.assertFalse(settings.is_live())
+
+    def test_typed_confirmation_is_required(self):
+        for typed in ("", "yes", "START"):
+            with self.subTest(typed):
+                self.assertIn("error=Type", self.go(action="on", confirm=typed).location)
+        self.assertFalse(settings.is_live())
+
+    def test_needs_email_set_up_first(self):
+        with mock.patch.object(settings, "SMTP_PASSWORD", ""):
+            self.assertIn("error=Email", self.go(action="on", confirm="START EMAILING").location)
+        self.assertFalse(settings.is_live())
+
+    def test_switch_on_then_off_is_audited_and_changes_where_mail_goes(self):
+        self.assertEqual(settings.redirect_address(), "dev@test.local")
+        res = self.go(action="on", confirm="start emailing ")
+        self.assertEqual(res.location, "/settings?live=on")
+        self.assertTrue(settings.is_live())
+        self.assertIsNone(settings.redirect_address())
+        page = call(app.app, "GET", "/settings", user="shivanshi").text
+        self.assertIn("switched on by shivanshi", page)
+        self.assertNotIn("Test mode ·", page)
+        self.go(action="off")
+        self.assertFalse(settings.is_live())
+        self.assertEqual(settings.redirect_address(), "dev@test.local")
+        log = settings.LOG_FILE.read_text()
+        self.assertIn('"go-live", "before": false, "after": true', log)
+        self.assertIn('"go-live-off", "before": true, "after": false', log)
+
+    def test_cross_site_post_cannot_switch_it(self):
+        res = call(app.app, "POST", "/settings/live", {"action": "on", "confirm": "START EMAILING"},
+                   origin="https://evil.example", user="shivanshi")
+        self.assertEqual(res.status, 403)
+        self.assertFalse(settings.is_live())
+
+
+class PrintAndGuideTest(unittest.TestCase):
+    def setUp(self):
+        support.reset()
+
+    def test_print_sheet_works_for_every_student(self):
+        names = {"200001": "Ava Lee", "200002": "Zoë O'Brien-Nguyen", "200003": "Muhammad Abdul-Rahman Siddiqui-Khan",
+                 "200004": "李小龙", "200005": "A & B <test>"}
+        for sid, name in names.items():
+            support.add_student(sid, name)
+        for sid in storage.load_students():
+            with self.subTest(sid):
+                res = call(app.app, "GET", f"/students/{sid}/sheet.pdf")
+                self.assertEqual((res.status, res.body[:4]), (200, b"%PDF"))
+                self.assertEqual(res.body.count(b"/Type /Page\n"), 1)
+
+    def test_dashboard_links_blank_sheets_and_guide(self):
+        page = call(app.app, "GET", "/").text
+        self.assertIn('href="/sheets/blank.pdf"', page)
+        self.assertIn("Print blank sheets", page)
+        self.assertIn('href="/guide.pdf"', page)
+
+    def test_mock_day_guide_is_one_page(self):
+        res = call(app.app, "GET", "/guide.pdf")
+        self.assertEqual((res.status, res.body[:4]), (200, b"%PDF"))
+        self.assertEqual(res.body.count(b"/Type /Page\n"), 1)
+
+    def test_draft_marker_never_reaches_parents(self):
+        settings.SKILLS_FILE.write_text(json.dumps({"Skill A": "DRAFT: Tip A", "Skill B": " draft :Tip B"}))
+        self.assertEqual(storage.parent_tips(), {"Skill A": "Tip A", "Skill B": "Tip B"})
+        self.assertEqual(storage.load_skills()["Skill A"], "DRAFT: Tip A")   # go_live_check still sees it
 
 
 if __name__ == "__main__":

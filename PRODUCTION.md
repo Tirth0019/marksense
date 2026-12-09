@@ -13,13 +13,9 @@ Still open: answer keys and skills (due tomorrow), student list and tutor logins
 
 ## 0. Ask the client today (items that block you)
 
-1. **Band thresholds.** Propose these and ask her to reply "OK" or give changes:
-   Excellent 255+, Good 210–254, Developing 150–209, Needs support below 150 (out of 300).
-   Until she confirms, `go_live_check.py` fails on purpose.
-2. **Is `admin@` on Google Workspace or Microsoft 365?** Run `dig MX strivetothrive.com.au`.
-   - `google.com` in the result: create an app password (2-step verification must be on).
-   - `outlook.com` in the result: Microsoft 365. Set `SMTP_HOST=smtp.office365.com`, `SMTP_PORT=587`.
-     Her admin must enable "Authenticated SMTP" for that mailbox.
+1. ~~Band thresholds~~ **Confirmed 2026-12-09:** each of RC, QR, AR = correct ÷ 35 × 100; Writing out of
+   100 by hand; no negative marking, blank = 0; Excellent 235+, Good 210–234, Developing below 210 (out of 400).
+2. **Email** goes through Brevo (see §3). She needs a Brevo account with strivetothrive.com.au authenticated.
 3. **Walk-ins on the 20th.** It is a *free* mock, so expect children who are not on any list.
    Ask her to close registration on **Friday 18 Dec** so you can print personalised sheets.
    Walk-ins get a blank sheet and a new ID at check-in (see section 5).
@@ -47,13 +43,18 @@ python3 tools/validate_keys.py                     # errors must be 0; WARN = a 
 The bank keeps unit (passage), topic, subtopic, difficulty, steps and format in each key; the
 correction sheet shows the passage. Nothing is written if any row has a problem, and existing keys
 are only replaced with `--force`. Never commit the bank or `answer_keys/*.json`.
-Checked 2026-12-09: her Reading bank (10 papers × 35) imports with no errors.
-- [ ] `skills.json` holds her 8 Reading skills. The tips are marked `DRAFT:`. Send them for her approval (C5);
-      `go_live_check.py` fails while any tip still starts with `DRAFT`. Add QR/AR skills when those banks arrive.
-- [ ] Scoring: `SECTIONS[*]["marks"]` + `WRITING["marks"]` in `settings.py` make up the total (now 100 × 4 = 400).
-      When she confirms the split, change only those numbers and set `SCORING_CONFIRMED = True`.
-      Bands (Excellent 235+, Good 210–234, Developing below 210) are out of `BANDS_OUT_OF = 400`;
-      if she meant out of 300, change that one number.
+Checked 2026-12-09: Reading (10 papers), QR (Papers 1–9) and AR (Paper 1) import with no errors.
+- [x] **Mock 1 imported** (v0.4.0): Reading Paper 1 + QR Paper 1 + AR Paper 1, 2026-12-20 (`mocks.csv`).
+      Later mocks wait for AR Papers 2–10, QR Paper 10 and the dates. A mock with no date is allowed:
+      mocks are then ordered by number, and an undated mock is never announced in an email.
+      On the server: copy the bank CSVs to `/tmp`, then
+      `sudo -u marksense venv/bin/python tools/import_bank.py --mocks mocks.csv /tmp/question_bank_*.csv`
+      (add `--force` to replace an existing mock), then delete the copies in `/tmp`.
+- [ ] `skills.json` holds her 20 skills (8 Reading, 7 QR, 5 AR). The tips are marked `DRAFT:`; send them for
+      her approval (C5). Parents never see the `DRAFT:` prefix, but `go_live_check.py` fails until it is removed.
+- [x] Scoring confirmed (`SCORING_CONFIRMED = True`). The split is settings only: `SECTIONS[*]["marks"]`, `WRITING`.
+- [ ] Sample for sign-off: `python tools/sample_report.py --mocks mocks.csv BANK.csv ...` writes a report and
+      correction sheet for a fictional student to `samples/` (not in git: they contain real answers).
 - [ ] `students.csv`: 6-digit unique IDs, valid parent emails, batch = "Year 4" / "Year 5" or her batch names.
 - [ ] Edit `settings.BANDS` once she replies, then set `BANDS_CONFIRMED = True`.
 
@@ -78,6 +79,7 @@ adds the nightly backup cron job. It is safe to re-run.
 Then:
 - [x] Server set up 2026-12-09 (`v0.2.0` + setup fixes): 38 tests pass on the server, reboot-safe.
 - [x] `/etc/marksense.env`: test mode (`SEND_ALL_TO` empty, `DEV_EMAIL` = your address), `PUBLIC_HOST` set.
+      `GO_LIVE_USERS` (default `shivanshi`) = the logins that see the "Start emailing parents" switch.
 - [x] `/etc/marksense.env` switched to Brevo variables (v0.3.0): `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`,
       `MAIL_FROM`, `MAIL_FROM_NAME`, `REPLY_TO`, `SERVICE_MODE=active`, `SERVICE_CONTACT`.
 - [ ] Add `SMTP_USERNAME` / `SMTP_PASSWORD` (Brevo → SMTP & API → SMTP key) once her Brevo account and
@@ -106,13 +108,16 @@ Then:
 
 ## 5. Mock-day operations (the process the code is built around)
 
+Staff guide: **Dashboard → Mock-day guide** (`/guide.pdf`, one page: printing, photos, the five
+steps, statuses, what to do if email fails, who to contact). Set `SERVICE_CONTACT` so it names you.
+
 **Friday before (T-2)**
 ```bash
 python3 tools/print_personalised.py --batch "Year 4"   # name printed, ID pre-bubbled
 python3 tools/print_personalised.py --batch "Year 5"
 python3 make_sheet.py                                  # 20 blank sheets for walk-ins
 # or from the website: Students -> a student -> "Print sheet", and "Download blank sheet"
-python3 tools/go_live_check.py                         # everything PASS except bands/live mode if pending
+python3 tools/go_live_check.py                         # no FAIL; WARN for live mode is fine until she switches it on
 ```
 Print at **100% / Actual size**, one-sided. Pre-bubbled IDs remove the most common real-world error:
 children bubbling their ID wrongly.
@@ -149,7 +154,11 @@ Keep the paper sheets for at least 4 weeks. They are the evidence if a parent di
       review page with a real scan on a phone.
 - [ ] She has signed off the sample report (C12) and given written OK to email parents (C13).
 - [ ] A restore from last night's backup has been tested.
-- [ ] Then set `SEND_ALL_TO=OFF`, run `systemctl restart marksense`, and tag the release.
+- [ ] Deploy and tag **v1.0.0**.
+- [ ] She switches parent emails on herself: log in as `shivanshi` → **Settings → Parent emails** → type
+      `START EMAILING` → **Start emailing parents**. It is recorded in `audit.log` (`go-live`), survives
+      restarts and deploys (`data/live_mode.json`), and **Stop emailing parents** turns it back off.
+      This replaces `SEND_ALL_TO=OFF`, which no longer does anything.
 
 ## 7. Deploying a change later
 
@@ -195,4 +204,5 @@ A typo in the value means `readonly`, never `active` and never a lock-out.
   skips opted-out families, and records failures.
 - **Uploads don't block anyone:** the reader runs in a worker thread, so ten tutors can upload together.
 - **CSRF protection:** POSTs are only accepted from the dashboard's own pages.
-- **Test mode is the default:** parents only receive mail after an explicit `SEND_ALL_TO=OFF`.
+- **Test mode is the default:** parents only receive mail after the admin login switches parent emails
+  on in Settings (typed confirmation, audited). In test mode with no test address, nothing is sent at all.

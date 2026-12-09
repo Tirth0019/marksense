@@ -50,13 +50,14 @@ def build_corrections(result: dict, out_path: Path) -> Path:
             continue
         story += [Paragraph(f"{_esc(sec['label'])} <font color='#6B7785' size='8'>"
                             f"&nbsp;{s['text']} correct</font>", SEC), Spacer(1, 2 * mm)]
-        data = [[Paragraph(h, HEAD) for h in ("Q", "Your answer", "Correct", "Passage", "Skill")]]
+        ctx_label, ctx_field = sec.get("context", ("Passage", "unit"))
+        data = [[Paragraph(h, HEAD) for h in ("Q", "Your answer", "Correct", ctx_label, "Skill")]]
         for w in rows:
             given = w["given"] if w["given"] else "blank"
             data.append([Paragraph(f"<b>{w['q']}</b>", BODY),
                          Paragraph(f"<font color='#C5221F'>{_esc(given)}</font>", BODY),
                          Paragraph(f"<font color='#1E8E3E'><b>{_esc(w['correct'])}</b></font>", BODY),
-                         Paragraph(_esc(w["unit"]) or "-", BODY),
+                         Paragraph(_esc(w.get(ctx_field)) or "-", BODY),
                          Paragraph(_esc(w["skill"]), BODY)])
         t = Table(data, colWidths=[10 * mm, 22 * mm, 18 * mm, PAGE_W - 100 * mm, 50 * mm], repeatRows=1)
         t.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.5, RULE),

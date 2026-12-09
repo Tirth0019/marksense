@@ -45,8 +45,8 @@ class EmailTest(unittest.TestCase):
         self.assertIn("[TEST to mum@x.com, dad@x.com]", msg["Subject"])
 
     def test_live_mode_sends_to_both_parents(self):
-        with mock.patch.object(settings, "SEND_ALL_TO", "OFF"):
-            msg, to = self.build()
+        support.set_live()
+        msg, to = self.build()
         self.assertEqual(to, ["mum@x.com", "dad@x.com"])
         self.assertEqual(msg["Subject"], "Ava Lee - Mock 1 report")
 
@@ -64,8 +64,8 @@ class EmailTest(unittest.TestCase):
         self.assertNotIn(settings.ENROL_BUTTON, html)
 
     def test_headers_from_reply_to_and_unsubscribe(self):
-        with mock.patch.object(settings, "SEND_ALL_TO", "OFF"):
-            msg, to = self.build()
+        support.set_live()
+        msg, to = self.build()
         self.assertEqual(msg["From"], "Test Centre <centre@test.local>")
         self.assertEqual(msg["Reply-To"], "office@test.local")
         self.assertEqual(msg["To"], "mum@x.com, dad@x.com")
@@ -74,7 +74,8 @@ class EmailTest(unittest.TestCase):
     def test_send_uses_starttls_and_smtp_login_without_sending(self):
         """Brevo: port 587 + STARTTLS, SMTP login, one message to both parents (SMTP is mocked)."""
         smtp = mock.MagicMock()
-        with mock.patch.object(settings, "SMTP_USERNAME", "relay-user"),              mock.patch.object(settings, "SMTP_PASSWORD", "relay-key"),              mock.patch.object(settings, "SEND_ALL_TO", "OFF"),              mock.patch("mailer.smtplib.SMTP", return_value=smtp) as SMTP:
+        support.set_live()
+        with mock.patch.object(settings, "SMTP_USERNAME", "relay-user"),              mock.patch.object(settings, "SMTP_PASSWORD", "relay-key"),              mock.patch("mailer.smtplib.SMTP", return_value=smtp) as SMTP:
             went = mailer.send_report(["mum@x.com", "dad@x.com"], "Ava Lee", "Mock 1", self.pdf, NEXT)
         self.assertEqual(SMTP.call_args.args[:2], ("smtp.test.local", 587))
         smtp.starttls.assert_called_once()
@@ -86,6 +87,15 @@ class EmailTest(unittest.TestCase):
         self.assertEqual(sent["To"], "mum@x.com, dad@x.com")
         self.assertEqual([p.get_filename() for p in sent.iter_attachments()
                           if p.get_content_type() == "application/pdf"], ["report.pdf"])
+
+    def test_old_send_all_to_off_does_not_mean_live(self):
+        with mock.patch.object(settings, "SEND_ALL_TO", "OFF"):
+            _, to = self.build()
+        self.assertEqual(to, ["dev@test.local"])
+
+    def test_test_mode_without_any_test_address_refuses(self):
+        with mock.patch.object(settings, "DEV_EMAIL", ""), self.assertRaises(mailer.MailNotConfigured):
+            self.build()
 
     def test_send_needs_configuration(self):
         with self.assertRaises(mailer.MailNotConfigured):

@@ -279,7 +279,7 @@ def _recurring(prog: list) -> list:
 
 
 def _skills_to_work_on(sc: dict) -> list:
-    tips = storage.load_skills()
+    tips = storage.parent_tips()
     weak = [s for s in sc["skills"] if s["weak"]][:3]
     out = [_section_title("Skills to work on")]
     if not weak:
@@ -361,7 +361,8 @@ def build_report(result: dict, out_path: Path) -> Path:
     progress_block, prog = _progress(result["student_id"], result["test_id"])
     story = (_header(student, key, result) + _overall(name, sc) + _snapshot(sc)
              + [CondPageBreak(70 * mm)] + progress_block
-             + _strengths_focus(sc) + _recurring(prog) + _skills_to_work_on(sc)
+             + _strengths_focus(sc) + _recurring(prog)
+             + [CondPageBreak(50 * mm)] + _skills_to_work_on(sc)
              + _momentum(name, prog, sc))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)

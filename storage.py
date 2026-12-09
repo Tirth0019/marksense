@@ -10,6 +10,7 @@ Layout under data/:
 """
 import csv
 import json
+import re
 import os
 import tempfile
 import threading
@@ -93,21 +94,34 @@ def next_student_id(students: dict[str, dict]) -> str:
 
 
 # ---------------------------------------------------------------- answer keys
+def mock_number(test_id: str) -> float:
+    """mock_test_7 -> 7. Anything without a number sorts last."""
+    tail = test_id.rsplit("_", 1)[-1]
+    return int(tail) if tail.isdigit() else float("inf")
+
+
 def load_keys() -> dict[str, dict]:
-    """test_id -> key dict, sorted by date (progress order depends on it)."""
+    """test_id -> key dict, in mock order (progress depends on it): by date when every mock
+    has one, otherwise by mock number (future mocks often have no date yet)."""
     keys = {}
     for p in settings.KEYS_DIR.glob("mock_test_*.json"):
         k = json.loads(p.read_text())
         keys[k["test_id"]] = k
-    return dict(sorted(keys.items(), key=lambda kv: kv[1].get("date", "")))
+    if keys and all(k.get("date") for k in keys.values()):
+        order = lambda kv: (kv[1]["date"], mock_number(kv[0]), kv[0])  # noqa: E731
+    else:
+        order = lambda kv: (mock_number(kv[0]), kv[0])  # noqa: E731
+    return dict(sorted(keys.items(), key=order))
 
 
 def next_mock(test_id: str) -> dict | None:
-    """The first answer key dated after this one: "the next mock" in parent emails."""
-    keys = load_keys()
-    date = keys.get(test_id, {}).get("date", "")
-    later = [k for k in keys.values() if k.get("date", "") > date]
-    return later[0] if date and later else None
+    """The mock after this one, for "the next mock" in parent emails. Only when it has a
+    date: an email never announces a mock whose date isn't decided."""
+    ids = list(load_keys())
+    if test_id not in ids or ids.index(test_id) + 1 >= len(ids):
+        return None
+    nxt = load_key(ids[ids.index(test_id) + 1])
+    return nxt if nxt.get("date") else None
 
 
 def parent_emails(student: dict) -> list[str]:
@@ -119,10 +133,15 @@ def load_key(test_id: str) -> dict:
 
 
 def load_skills() -> dict[str, str]:
-    """skill name -> practice tip."""
+    """skill name -> practice tip, exactly as in skills.json (go_live_check reads DRAFT marks)."""
     if not settings.SKILLS_FILE.exists():
         return {}
-    return json.loads(settings.SKILLS_FILE.read_text())
+    return json.loads(settings.SKILLS_FILE.read_text(encoding="utf-8"))
+
+
+def parent_tips() -> dict[str, str]:
+    """The tips as parents see them: a "DRAFT:" marker is never shown in a report or email."""
+    return {k: re.sub(r"^\s*DRAFT\s*:\s*", "", v, flags=re.IGNORECASE) for k, v in load_skills().items()}
 
 
 # ---------------------------------------------------------------- results
