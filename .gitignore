@@ -19,3 +19,4 @@ samples/
 report_engine/banks/*.csv
 # report engine scratch output
 report_engine/output/
+samples.zip
