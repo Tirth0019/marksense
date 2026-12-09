@@ -109,7 +109,7 @@ td a:hover { text-decoration: underline; }
 label { display: grid; gap: .35rem; font-weight: 500; font-size: .8125rem; }
 label .hint { font-weight: 400; color: var(--muted); }
 input, select, button { font: inherit; color: inherit; }
-input[type=text], input:not([type]), input[type=search], select {
+input[type=text], input[type=password], input:not([type]), input[type=search], select {
   height: 36px; padding: 0 .75rem; border: 1px solid var(--border-strong); border-radius: 8px; background: #fff;
   font-weight: 400; font-size: .875rem; min-width: 0;
 }
@@ -234,7 +234,7 @@ dl.kv > :nth-last-child(-n+2) { border-bottom: 0; }
   .stat-value { font-size: 1.5rem; }
 
   /* 44px touch targets; 16px text stops iOS zooming into inputs */
-  .btn, button, input[type=text], input:not([type]), input[type=search], select { height: 44px; font-size: 16px; }
+  .btn, button, input[type=text], input[type=password], input:not([type]), input[type=search], select { height: 44px; font-size: 16px; }
   .btn.sm, button.sm { height: 36px; font-size: .875rem; }
   .toolbar, .toolbar select, .toolbar input { width: 100%; }
   .card-body > div > button, .form-foot button { width: 100%; }
@@ -375,3 +375,19 @@ svg.chart .xlab { text-anchor: middle; }
 .card.build.building, .card.build.stale { border-left-color: #2563eb; }
 .card.build.waiting { border-left-color: #d97706; }
 .card.build.failed { border-left-color: #dc2626; }
+
+/* Sign in page and the signed-in user in the top bar */
+.login-page { min-height: 100vh; display: grid; place-items: center; padding: 1.5rem 1rem; }
+.login { width: 100%; max-width: 380px; display: grid; gap: 1rem; }
+.login-brand { display: flex; align-items: center; gap: .75rem; justify-content: center; }
+.login-brand img { border-radius: 10px; }
+.login-brand div { display: grid; line-height: 1.25; }
+.login h1 { font-size: 1.25rem; margin: 0; }
+.login input { height: 44px; font-size: 1rem; }
+.login button { height: 44px; width: 100%; font-size: 1rem; }
+.login .notice { margin: 0; }
+.login-help { text-align: center; font-size: .8125rem; margin: 0; }
+.signout { margin-left: auto; display: flex; align-items: center; gap: .6rem; font-size: .8125rem; white-space: nowrap; }
+.signout button { height: 30px; padding: 0 .7rem; font-size: .8125rem; background: #fff; color: var(--muted); border: 1px solid var(--border-strong); }
+.signout button:hover { color: inherit; filter: none; background: #f4f4f5; }
+@media (max-width: 380px) { .signout .who { display: none; } }

@@ -20,7 +20,8 @@ Needs: pip install matplotlib reportlab
 Changes made for MarkSense (the centre's WhatsApp answers override this template):
   - Writing is required: a report is never built without the Writing mark (no "Not marked yet",
     no total out of 300). The sample writing_note was removed from config/centre.csv.
-  - Bands: three only (config/score_bands.csv): Excellent 235+, Good 210-234, Developing below 210.
+  - Bands: three only (config/score_bands.csv): Excellent 235+, Good 210-234, Developing below 210,
+    judged on the printed (rounded) total, rules.shown_total.
   - School cut-offs are hidden unless SHOW_CUTOFFS is on (rules.py, or show_cutoffs=True): the
     cut-off chart, the "marks short of the next line" sentence and the tier in the goal box.
   - The fixed rules (skill levels, timing, class size) live in rules.py so the web app shares them.
@@ -46,10 +47,10 @@ from reportlab.platypus import Paragraph
 
 try:  # imported by MarkSense as report_engine.generate_report
     from report_engine.rules import (DEVELOPING_FROM, LATE_FROM, MAX_SKILL_BARS, MIN_CLASS, MIN_Q,
-                                     QUESTIONS_PER_SECTION, SHOW_CUTOFFS, STRONG_FROM, level_name)
+                                     QUESTIONS_PER_SECTION, SHOW_CUTOFFS, STRONG_FROM, level_name, shown_total)
 except ImportError:  # run from this folder: python3 generate_report.py ...
     from rules import (DEVELOPING_FROM, LATE_FROM, MAX_SKILL_BARS, MIN_CLASS, MIN_Q,
-                       QUESTIONS_PER_SECTION, SHOW_CUTOFFS, STRONG_FROM, level_name)
+                       QUESTIONS_PER_SECTION, SHOW_CUTOFFS, STRONG_FROM, level_name, shown_total)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -175,7 +176,7 @@ def analyse(student_id, inp):
             class_avg[sec] = sum(a[sec] for a in all_scores) / len(all_scores)
         class_total = sum(class_avg.values())
 
-    band = next((b['band'] for b in inp['bands'] if total >= int(b['min_total'])), '')
+    band = next((b['band'] for b in inp['bands'] if shown_total(total) >= int(b['min_total'])), '')  # the printed total
     skills = group(rows, 'skill')
     topics = group(rows, 'topic')
     judged = [s for s in skills if s['n'] >= MIN_Q]

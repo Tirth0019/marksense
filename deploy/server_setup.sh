@@ -36,7 +36,7 @@ apt-get install -y unattended-upgrades python3-venv git libgl1 libglib2.0-0 \
   debian-keyring debian-archive-keyring apt-transport-https curl gnupg
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
-# Caddy from its official repo: Ubuntu's own package is 2.6, too old for `basic_auth`
+# Caddy from its official repo (Ubuntu's own package is 2.6, too old)
 if [ ! -f /etc/apt/sources.list.d/caddy-stable.list ]; then
   curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
     | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
@@ -92,3 +92,4 @@ systemctl daemon-reload
 systemctl enable marksense
 systemctl restart marksense
 echo "Done. Next: check /etc/marksense.env and /etc/caddy/Caddyfile, then systemctl restart marksense caddy"
+echo "Then add logins: sudo -u marksense $APP/venv/bin/python $APP/tools/set_password.py admin"

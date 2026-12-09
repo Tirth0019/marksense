@@ -1,11 +1,6 @@
 # /etc/caddy/Caddyfile   (plan step 2.4)
-# Hashes: caddy hash-password --plaintext 'the-password'   (one line per tutor)
+# HTTPS only. Logins are the app's own sign-in page (tools/set_password.py), not Caddy.
 marks.strivetothrive.com.au {
-	basic_auth {
-		admin $2a$14$REPLACE_WITH_HASH
-		tutor1 $2a$14$REPLACE_WITH_HASH
-	}
-
 	request_body {
 		max_size 120MB
 	}
@@ -20,11 +15,8 @@ marks.strivetothrive.com.au {
 
 	encode gzip
 
-	# /healthz stays behind the login; point the uptime monitor at it with credentials
-	reverse_proxy 127.0.0.1:8000 {
-		# who did what -> audit.log (overrides anything the client sends)
-		header_up X-Remote-User {http.auth.user.id}
-	}
+	# every page except /login, /static and /healthz needs a signed-in user (app.py)
+	reverse_proxy 127.0.0.1:8000
 
 	log {
 		output file /var/log/caddy/marksense.log {

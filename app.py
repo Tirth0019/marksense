@@ -1,10 +1,10 @@
 """MarkSense web app (FastAPI + server-rendered Jinja templates).
 
 Run locally:   uvicorn app:app --reload --port 8000
-On the server: systemd runs it on 127.0.0.1:8000 behind Caddy (HTTPS + login).
+On the server: systemd runs it on 127.0.0.1:8000 behind Caddy (HTTPS).
 
-Auth is NOT handled here: Caddy's basic_auth protects every route, including
-/files. Never expose port 8000 directly.
+Logins are handled here (auth.py, /login): every page except /login, /static and
+/healthz needs a signed-in user. Add logins with tools/set_password.py.
 """
 import csv
 import io
@@ -16,13 +16,14 @@ import threading
 import time
 import zipfile
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+import auth
 import charts
 import guide
 import corrections
@@ -47,8 +48,7 @@ app = FastAPI(title="MarkSense", docs_url=None, redoc_url=None, openapi_url=None
 # ---------------------------------------------------------------- cross-cutting
 @app.middleware("http")
 async def same_origin_posts(request: Request, call_next):
-    """CSRF guard. Browsers re-send basic-auth credentials on cross-site form
-    posts, so a POST must come from our own pages."""
+    """CSRF guard (with the SameSite session cookie): a POST must come from our own pages."""
     if request.method == "POST":
         origin = request.headers.get("origin") or request.headers.get("referer") or ""
         host = urlparse(origin).netloc
@@ -71,9 +71,25 @@ async def service_mode(request: Request, call_next):
     return await call_next(request)
 
 
+PUBLIC_PATHS = ("/login", "/healthz")
+
+
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    """Every page needs a signed-in user, except the login page, static files and /healthz."""
+    path = request.url.path
+    request.state.user = auth.session_user(request.cookies.get(auth.COOKIE))
+    if request.state.user or path in PUBLIC_PATHS or path.startswith("/static/"):
+        return await call_next(request)
+    if request.method == "GET":
+        nxt = path + (f"?{request.url.query}" if request.url.query else "")
+        return RedirectResponse("/login" + ("" if path == "/" else "?" + urlencode({"next": nxt})), 303)
+    return HTMLResponse("Signed out. Please sign in again.", status_code=401)
+
+
 def audit(request: Request | None, action: str, **details) -> None:
-    """Append-only record of who did what (user comes from Caddy basic_auth)."""
-    user = request.headers.get("x-remote-user", "local") if request else "system"
+    """Append-only record of who did what (the signed-in user)."""
+    user = _user(request)
     line = {"at": storage.now_iso(), "user": user, "action": action, **details}
     with open(settings.LOG_FILE, "a") as f:
         f.write(json.dumps(line) + "\n")
@@ -139,7 +155,9 @@ PREVIEWABLE = ("Verified", "Approved", "Sent")
 
 
 def _user(request: Request | None) -> str:
-    return request.headers.get("x-remote-user", "local") if request else "system"
+    if request is None:
+        return "system"
+    return getattr(request.state, "user", None) or "unknown"
 
 
 def _drop(r: dict, *stages: str) -> None:
@@ -795,7 +813,7 @@ def report_send_all(request: Request, test_id: str, tasks: BackgroundTasks):
     if st["state"] != "ready":
         raise HTTPException(409, "The reports for this mock are not built and up to date yet (see the Reports page).")
     audit(request, "send-all", test=test_id)
-    tasks.add_task(_send_all_job, test_id, request.headers.get("x-remote-user", "local"))
+    tasks.add_task(_send_all_job, test_id, _user(request))
     return back(f"/reports?test={test_id}&sending=1")
 
 
@@ -873,6 +891,54 @@ def sheet_for_student(student_id: str):
     if not s:
         raise HTTPException(404)
     return _pdf([{"id": s["student_id"], "name": s["name"]}], f"answer-sheet-{student_id}.pdf")
+
+
+# ---------------------------------------------------------------- sign in / out
+def _client_ip(request: Request) -> str:
+    """Caddy appends the real address to X-Forwarded-For; the last entry is the one it saw."""
+    fwd = request.headers.get("x-forwarded-for", "")
+    return fwd.split(",")[-1].strip() if fwd else (request.client.host if request.client else "?")
+
+
+def _login_page(request: Request, status: int = 200, **ctx) -> HTMLResponse:
+    return templates.TemplateResponse(request, "login.html",
+                                      {"error": None, "name": "", "next": None, **ctx}, status_code=status)
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_form(request: Request, next: str | None = None):
+    if request.state.user:
+        return back(_safe_next(next) or "/")
+    return _login_page(request, next=_safe_next(next), no_users=not auth.load_users())
+
+
+@app.post("/login")
+def login(request: Request, name: str = Form(""), password: str = Form(""), next: str = Form("")):
+    name, ip, nxt = name.strip().lower()[:40], _client_ip(request), _safe_next(next)
+    if auth.locked(name, ip):
+        audit(request, "login-locked", name=name, ip=ip)
+        return _login_page(request, 429, name=name, next=nxt,
+                           error=f"Too many wrong passwords. Try again in {auth.LOCK_MINUTES} minutes.")
+    if not auth.check_password(name, password):
+        auth.failed(name, ip)
+        audit(request, "login-failed", name=name, ip=ip)
+        return _login_page(request, 401, name=name, next=nxt, error="Wrong name or password.")
+    auth.succeeded(name)
+    request.state.user = name
+    audit(request, "login", ip=ip)
+    res = back(nxt or "/")
+    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    res.set_cookie(auth.COOKIE, auth.make_session(name), max_age=auth.SESSION_DAYS * 86400,
+                   httponly=True, secure=secure, samesite="lax", path="/")
+    return res
+
+
+@app.post("/logout")
+def logout(request: Request):
+    audit(request, "logout")
+    res = back("/login")
+    res.delete_cookie(auth.COOKIE, path="/")
+    return res
 
 
 @app.get("/healthz")
