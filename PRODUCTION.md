@@ -63,11 +63,15 @@ updates, installs Caddy from its official repo, clones the private repo with a r
 adds the nightly backup cron job. It is safe to re-run.
 
 Then:
-- [ ] `/etc/marksense.env`: fill in the password, `PUBLIC_HOST`, and set `DEV_EMAIL` to your own address.
-      Leave `SEND_ALL_TO` empty (test mode).
-- [ ] Her DNS: an **A record** `marks` → server IP. Check with `dig +short marks.strivetothrive.com.au`.
-- [ ] `/etc/caddy/Caddyfile` from `deploy/Caddyfile`. Add one line per tutor
-      (`caddy hash-password`), then `systemctl reload caddy`.
+- [x] Server set up 2026-12-09 (`v0.2.0` + setup fixes): 38 tests pass on the server, reboot-safe.
+- [x] `/etc/marksense.env`: test mode (`SEND_ALL_TO` empty, `DEV_EMAIL` = your address), `PUBLIC_HOST` set.
+- [ ] `/etc/marksense.env`: add `GMAIL_APP_PASSWORD` once she creates it, then `systemctl restart marksense`.
+- [x] Her DNS: **A record** `marks` → `170.64.218.72` (live; Let's Encrypt certificate issued, auto-renews).
+- [x] `/etc/caddy/Caddyfile` from `deploy/Caddyfile` with an `admin` login. The password is on the server
+      only: `ssh marksense cat /root/marksense-logins.txt`.
+- [ ] One line per tutor: `caddy hash-password`, add `name <hash>` under `basic_auth`, then
+      `sudo -u caddy caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`.
+      Validate **as the caddy user**: run as root it creates a root-owned log file and the reload fails.
 - [ ] Copy `students.csv`, `answer_keys/` and `skills.json` to `/opt/marksense`, then
       `chown -R marksense:marksense /opt/marksense`.
 - [ ] Turn on the provider's **weekly snapshots** as a second backup copy.
