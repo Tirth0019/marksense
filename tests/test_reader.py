@@ -24,7 +24,7 @@ class ReaderTest(unittest.TestCase):
         ans = random_answers(1)
         r = self.read(draw_sheet("204517", ans), "flat")
         self.assertEqual(r.student_id, "204517")
-        self.assertEqual(r.status, "Ready")
+        self.assertEqual(r.status, "Uploaded")
         self.assertEqual(silent_errors(r, ans), [])
         self.assertFalse(any(v.flagged for v in r.questions.values()))
         self.assertTrue(r.debug_image and r.debug_image.endswith("_warped.jpg"))

@@ -23,13 +23,21 @@ def check(name, ok, fix, warn_only=False):
 
 
 # Content
-key_errs = validate()
+key_warns: list[str] = []
+key_errs = validate(key_warns)
 check("answer keys valid", not key_errs, f"{len(key_errs)} problems - run tools/validate_keys.py")
+check("every section has a paper in every mock", not key_warns,
+      f"{len(key_warns)} section(s) not mapped yet - run tools/validate_keys.py", warn_only=True)
+check("scoring split confirmed by client", settings.SCORING_CONFIRMED,
+      "confirm how the total is made up, update SECTIONS/WRITING marks, set SCORING_CONFIRMED = True")
 check("bands confirmed by client", settings.BANDS_CONFIRMED,
       "get her thresholds, update settings.BANDS, set BANDS_CONFIRMED = True")
 check("logo present", settings.LOGO_FILE.exists(), f"add {settings.LOGO_FILE}")
 skills = storage.load_skills()
 check("every skill has a tip", all(v.strip() for v in skills.values()), "fill skills.json")
+drafts = [k for k, v in skills.items() if v.strip().upper().startswith("DRAFT")]
+check("practice tips approved by client", not drafts,
+      f"{len(drafts)} tip(s) still marked DRAFT in skills.json - get her wording, remove 'DRAFT:'")
 
 # Students
 students = storage.load_students()
@@ -47,7 +55,10 @@ check("no demo data", not demo, "remove demo students/results (seed_demo.py outp
 placeholders = [n for n in ("ENROL_URL", "OFFER_TEXT") if "PLACEHOLDER" in getattr(settings, n)]
 check("email wording from the client", not placeholders,
       f"replace the placeholder {', '.join(placeholders)} in settings.py (or set it to \"\" to leave it out)")
-check("email password set", bool(settings.GMAIL_APP_PASSWORD), "set GMAIL_APP_PASSWORD in /etc/marksense.env")
+check("email login set (Brevo SMTP)", settings.mail_configured(),
+      "set SMTP_USERNAME, SMTP_PASSWORD and MAIL_FROM in /etc/marksense.env")
+check("service mode active", settings.SERVICE_MODE == "active",
+      f"SERVICE_MODE is {settings.SERVICE_MODE!r} in /etc/marksense.env", warn_only=True)
 check("live mode (SEND_ALL_TO=OFF)", settings.redirect_address() is None,
       "still in test mode - fine until the client's written OK (C13)", warn_only=True)
 backups = sorted(Path("/backups").glob("marksense-*.tar.gz"))

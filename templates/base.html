@@ -39,6 +39,9 @@
 {% if settings.redirect_address() %}
 <div class="testmode">Test mode · email goes to <strong>{{ settings.redirect_address() }}</strong></div>
 {% endif %}
+{% if settings.SERVICE_MODE == "readonly" %}
+<div class="onhold" role="status">Account on hold · view and download only. Please contact {{ settings.SERVICE_CONTACT or "your MarkSense provider" }}.</div>
+{% endif %}
 <main>{% block content %}{% endblock %}</main>
 <nav class="nav-bottom" aria-label="Main">{{ navlinks() }}</nav>
 </body>

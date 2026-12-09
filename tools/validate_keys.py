@@ -4,6 +4,8 @@
 - every answer is one of settings.OPTIONS
 - every question has a skill, and the skill is in skills.json (catches "Inference ")
 - every test has a date, and dates are unique
+- optional bank metadata (difficulty, steps) is a whole number
+- a section with no paper mapped is a warning, not an error (it shows "not marked")
 
     python3 tools/validate_keys.py          # exit code 1 on any problem
 """
@@ -14,8 +16,9 @@ import settings
 import storage
 
 
-def validate() -> list[str]:
+def validate(warns: list[str] | None = None) -> list[str]:
     errs = []
+    warns = [] if warns is None else warns
     skills = storage.load_skills()
     keys = storage.load_keys()
     if not keys:
@@ -29,6 +32,9 @@ def validate() -> list[str]:
         dates[k.get("date")] = tid
         for sec in settings.SECTIONS:
             items = k["sections"].get(sec["code"], [])
+            if not items:
+                warns.append(f"{tid}: no {sec['code']} paper mapped, so {sec['label']} is not marked")
+                continue
             nums = [i["q"] for i in items]
             if nums != list(range(1, settings.QUESTIONS_PER_SECTION + 1)):
                 errs.append(f"{tid} {sec['code']}: questions are {len(nums)}, "
@@ -41,11 +47,17 @@ def validate() -> list[str]:
                     errs.append(f"{where}: no skill")
                 elif i["skill"] not in skills:
                     errs.append(f"{where}: skill {i['skill']!r} not in skills.json")
+                for m in ("difficulty", "steps"):
+                    if m in i and not str(i[m]).isdigit():
+                        errs.append(f"{where}: {m} {i[m]!r} is not a whole number")
     return errs
 
 
 if __name__ == "__main__":
-    errs = validate()
+    warns: list[str] = []
+    errs = validate(warns)
+    for w in warns:
+        print("WARN ", w)
     for e in errs:
         print("ERROR", e)
     print(f"{len(errs)} problem(s)" if errs else "All keys valid")

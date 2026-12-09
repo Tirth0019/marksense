@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Service paused · {{ settings.CENTRE_NAME }}</title>
+  <style>
+    body { font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937; background: #f7f7f8;
+           margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; box-sizing: border-box; }
+    .box { max-width: 30rem; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 2rem; }
+    h1 { font-size: 1.35rem; margin: 0 0 .75rem; }
+    p { margin: .5rem 0; color: #4b5563; }
+  </style>
+</head>
+<body>
+  <div class="box" role="main">
+    <h1>Service paused</h1>
+    <p>MarkSense for {{ settings.CENTRE_NAME }} is paused at the moment. Your data is safe and nothing has been deleted.</p>
+    {% if settings.SERVICE_CONTACT %}<p>To restore access, please contact {{ settings.SERVICE_CONTACT }}.</p>
+    {% else %}<p>To restore access, please contact your MarkSense provider.</p>{% endif %}
+  </div>
+</body>
+</html>

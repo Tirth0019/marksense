@@ -78,7 +78,18 @@ def _draw_page(c, fill: dict) -> None:
         c.drawString(22 * mm, _y(57), "Name: ____________________________________")
     c.drawString(22 * mm, _y(64), "Test: ______________   Date: ______________")
     for i, line in enumerate(INSTRUCTIONS):
-        c.drawString(22 * mm, _y(74 + i * 5), f"\u2022 {line}")
+        c.drawString(22 * mm, _y(71 + i * 4.6), f"\u2022 {line}")
+
+    # Writing mark: written in by the marker, typed in by a tutor (not read by the scanner).
+    # Sits between the instructions (end ~85 mm) and the answer headings (from ~95 mm),
+    # left of the ID grid; tests/test_reader.py checks no bubble is near it.
+    if settings.WRITING:
+        c.setFont("Helvetica-Bold", 8)
+        c.drawString(22 * mm, _y(91), f"{settings.WRITING['label']} mark (marker only):")
+        c.rect(70 * mm, _y(92.4), 14 * mm, 5 * mm)
+        c.setFont("Helvetica", 8)
+        c.drawString(85.5 * mm, _y(91), f"/ {settings.WRITING['marks']:g}")
+        c.setFont("Helvetica", 9)
 
     # Student ID grid
     c.setFont("Helvetica-Bold", 8)

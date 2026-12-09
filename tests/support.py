@@ -19,7 +19,9 @@ sys.path.insert(0, str(ROOT))
 TMP = Path(tempfile.mkdtemp(prefix="marksense-test-"))
 atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 os.environ.update(MARKSENSE_DATA_DIR=str(TMP / "data"), SEND_ALL_TO="", DEV_EMAIL="dev@test.local",
-                  GMAIL_ADDRESS="centre@test.local", GMAIL_APP_PASSWORD="", PUBLIC_HOST="")
+                  SMTP_HOST="smtp.test.local", SMTP_PORT="587", SMTP_USERNAME="", SMTP_PASSWORD="",
+                  MAIL_FROM="centre@test.local", MAIL_FROM_NAME="Test Centre", REPLY_TO="office@test.local",
+                  SERVICE_MODE="active", SERVICE_CONTACT="", PUBLIC_HOST="")
 
 import settings  # noqa: E402
 
@@ -45,23 +47,27 @@ def reset() -> None:
     settings.SKILLS_FILE.write_text(json.dumps({"Skill A": "Tip A", "Skill B": "Tip B"}))
 
 
-def make_key(test_id: str, date: str, answer: str = "A", title: str | None = None) -> dict:
-    """Every question's answer is `answer`; skills alternate A/B."""
+def make_key(test_id: str, date: str, answer: str = "A", title: str | None = None,
+             sections: tuple | None = None) -> dict:
+    """Every question's answer is `answer`; skills alternate A/B. sections: only map these codes."""
     key = {"test_id": test_id, "title": title or test_id.replace("_", " ").title(), "date": date,
-           "sections": {s["code"]: [{"q": q, "answer": answer, "skill": "Skill A" if q % 2 else "Skill B"}
+           "sections": {s["code"]: [{"q": q, "answer": answer, "skill": "Skill A" if q % 2 else "Skill B",
+                                     "unit": f"Passage {1 + (q - 1) // 7}", "topic": "Topic"}
                                     for q in range(1, settings.QUESTIONS_PER_SECTION + 1)]
-                        for s in settings.SECTIONS}}
+                        for s in settings.SECTIONS if sections is None or s["code"] in sections}}
     (settings.KEYS_DIR / f"{test_id}.json").write_text(json.dumps(key))
     return key
 
 
 def make_result(test_id: str, upload_id: str, student_id: str, answer: str = "A",
-                status: str = "Ready", flagged: tuple = ()) -> dict:
+                status: str = "Uploaded", flagged: tuple = (), writing: float | None = None) -> dict:
     qs = {f"{s['code']}{q}": {"answer": None if f"{s['code']}{q}" in flagged else answer,
                               "flagged": f"{s['code']}{q}" in flagged, "reason": "", "fills": {}}
           for s in settings.SECTIONS for q in range(1, settings.QUESTIONS_PER_SECTION + 1)}
     r = {"upload_id": upload_id, "test_id": test_id, "created_at": storage.now_iso(),
          "student_id": student_id, "questions": qs, "overrides": {}, "status": status, "error": None}
+    if writing is not None:
+        r["writing"] = writing
     storage.save_result(r)
     return r
 
@@ -87,11 +93,29 @@ class Response:
         return self.headers.get("location", "")
 
 
-def call(app, method: str, url: str, data: dict | None = None, origin: str | None = "http://testserver") -> Response:
-    """Run one request through the ASGI app in-process (stdlib only; background tasks finish first)."""
+def _multipart(data: dict | None, files: dict) -> tuple[bytes, str]:
+    boundary = "----marksense-test-boundary"
+    crlf = "\r\n"
+    out = b""
+    for k, v in (data or {}).items():
+        out += (f"--{boundary}{crlf}Content-Disposition: form-data; name=\"{k}\"{crlf}{crlf}{v}{crlf}").encode()
+    for k, (filename, content, ctype) in files.items():
+        out += (f"--{boundary}{crlf}Content-Disposition: form-data; name=\"{k}\"; filename=\"{filename}\"{crlf}"
+                f"Content-Type: {ctype}{crlf}{crlf}").encode() + content + crlf.encode()
+    return out + f"--{boundary}--{crlf}".encode(), f"multipart/form-data; boundary={boundary}"
+
+
+def call(app, method: str, url: str, data: dict | None = None, origin: str | None = "http://testserver",
+         files: dict | None = None) -> Response:
+    """Run one request through the ASGI app in-process (stdlib only; background tasks finish first).
+    files: {"field": (filename, bytes, content_type)} sends multipart/form-data."""
     parts = urlsplit(url)
-    body = urlencode(data or {}, doseq=True).encode() if method == "POST" else b""
-    headers = [(b"host", b"testserver"), (b"content-type", b"application/x-www-form-urlencoded"),
+    if files:
+        body, ctype = _multipart(data, files)
+    else:
+        body = urlencode(data or {}, doseq=True).encode() if method == "POST" else b""
+        ctype = "application/x-www-form-urlencoded"
+    headers = [(b"host", b"testserver"), (b"content-type", ctype.encode()),
                (b"content-length", str(len(body)).encode())]
     if origin:
         headers.append((b"origin", origin.encode()))

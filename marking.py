@@ -1,8 +1,15 @@
-"""Turn a reader result + answer key into scores and skill gaps."""
+"""Turn a reader result + answer key into scores, skill analysis and progress.
+
+Section marks, Writing and the skill thresholds all come from settings.py, so
+changing how the total is made up never needs a code change.
+"""
 from collections import defaultdict
 
 import settings
 import storage
+
+# Statuses whose sheet has been checked by a person (scores count for progress).
+CHECKED = ("Verified", "Approved", "Sent")
 
 
 def final_answers(result: dict) -> dict[str, str | None]:
@@ -18,38 +25,94 @@ def unresolved_flags(result: dict) -> list[str]:
             if v["flagged"] and q not in overrides]
 
 
+def writing_mark(result: dict) -> float | None:
+    w = result.get("writing")
+    return None if w is None or w == "" else float(w)
+
+
+def needs_writing(result: dict) -> bool:
+    return bool(settings.WRITING) and writing_mark(result) is None
+
+
+def fmt_acc(correct: int, total: int) -> str:
+    """'1 of 4 (25%)' - the one way accuracy is written everywhere."""
+    return f"{correct} of {total} ({round(100 * correct / total) if total else 0}%)"
+
+
+def _skill_row(skill: str, correct: int, total: int) -> dict:
+    pct = round(100 * correct / total) if total else 0
+    enough = total >= settings.SKILL_MIN_QUESTIONS
+    return {"skill": skill, "correct": correct, "total": total, "pct": pct,
+            "text": fmt_acc(correct, total), "enough": enough,
+            "weak": enough and pct < settings.SKILL_WEAK_PCT,
+            "strong": enough and pct >= settings.SKILL_STRONG_PCT}
+
+
 def score(result: dict, key: dict) -> dict:
     answers = final_answers(result)
-    sections, skills = {}, defaultdict(lambda: [0, 0])  # skill -> [correct, total]
-    sec_skills = defaultdict(lambda: defaultdict(lambda: [0, 0]))
+    sections = {}
+    skills = defaultdict(lambda: [0, 0])  # skill -> [correct, total]
     total = 0.0
+    complete = True
     for sec in settings.SECTIONS:
-        code = sec["code"]
-        items = key["sections"][code]
-        correct = 0
+        code, items = sec["code"], key["sections"].get(sec["code"]) or []
+        if not items:  # no paper mapped for this section yet
+            sections[code] = {"label": sec["label"], "marks": sec["marks"], "correct": None,
+                              "of": 0, "scaled": None, "missing": True, "weakest": None,
+                              "strongest": None, "text": "not marked"}
+            complete = False
+            continue
+        correct, sec_skills = 0, defaultdict(lambda: [0, 0])
         for item in items:
-            qid = f"{code}{item['q']}"
-            ok = answers.get(qid) == item["answer"]
+            ok = answers.get(f"{code}{item['q']}") == item["answer"]
             correct += ok
-            skills[item["skill"]][1] += 1
-            skills[item["skill"]][0] += ok
-            sec_skills[code][item["skill"]][1] += 1
-            sec_skills[code][item["skill"]][0] += ok
-        scaled = round(correct / len(items) * settings.MARKS_PER_SECTION, 1)
-        ranked = sorted(sec_skills[code].items(), key=lambda kv: (kv[1][0] / kv[1][1], kv[0]))
-        sections[code] = {"label": sec["label"], "correct": correct,
-                          "of": len(items), "scaled": scaled,
-                          "weakest": ranked[0][0] if ranked and ranked[0][1][0] < ranked[0][1][1] else None,
-                          "strongest": ranked[-1][0] if ranked else None}
+            for bucket in (skills, sec_skills):
+                bucket[item["skill"]][0] += ok
+                bucket[item["skill"]][1] += 1
+        scaled = round(correct / len(items) * sec["marks"], 1)
+        rows = sorted((_skill_row(s, c, t) for s, (c, t) in sec_skills.items()),
+                      key=lambda r: (r["pct"], r["skill"]))
+        weak = [r for r in rows if r["weak"]]
+        strong = [r for r in rows if r["strong"]]
+        sections[code] = {"label": sec["label"], "marks": sec["marks"], "correct": correct,
+                          "of": len(items), "scaled": scaled, "missing": False,
+                          "text": fmt_acc(correct, len(items)),
+                          "weakest": weak[0]["skill"] if weak else None,
+                          "strongest": strong[-1]["skill"] if strong else None}
         total += scaled
 
-    skill_rows = sorted(
-        ({"skill": s, "correct": c, "total": t, "pct": round(100 * c / t)}
-         for s, (c, t) in skills.items()),
-        key=lambda r: (r["pct"], r["skill"]))
-    return {"sections": sections, "total": round(total, 1),
-            "max_total": settings.MARKS_PER_SECTION * len(settings.SECTIONS),
-            "skills": skill_rows}
+    writing = None
+    if settings.WRITING:
+        mark = writing_mark(result)
+        writing = {"label": settings.WRITING["label"], "marks": settings.WRITING["marks"], "mark": mark}
+        if mark is None:
+            complete = False
+        else:
+            total += mark
+
+    skill_rows = sorted((_skill_row(s, c, t) for s, (c, t) in skills.items()),
+                        key=lambda r: (r["pct"], r["skill"]))
+    return {"sections": sections, "writing": writing, "total": round(total, 1),
+            "max_total": settings.max_total(), "complete": complete, "skills": skill_rows}
+
+
+def wrong_answers(result: dict, key: dict) -> list[dict]:
+    """Every question marked wrong (or left blank), for the correction sheet."""
+    answers, out = final_answers(result), []
+    for sec in settings.SECTIONS:
+        for item in key["sections"].get(sec["code"]) or []:
+            qid = f"{sec['code']}{item['q']}"
+            given = answers.get(qid)
+            if given != item["answer"]:
+                out.append({"section": sec["label"], "code": sec["code"], "q": item["q"],
+                            "given": given, "correct": item["answer"], "skill": item["skill"],
+                            "unit": item.get("unit", ""), "topic": item.get("topic", "")})
+    return out
+
+
+def _counted(r: dict) -> bool:
+    """A result counts towards progress once a person has checked it and nothing is missing."""
+    return (r["status"] in CHECKED and not unresolved_flags(r) and not needs_writing(r))
 
 
 def progress(student_id: str, up_to_test: str | None = None) -> list[dict]:
@@ -59,18 +122,50 @@ def progress(student_id: str, up_to_test: str | None = None) -> list[dict]:
     if up_to_test in keys:
         cutoff = keys[up_to_test].get("date", "")
         keys = {t: k for t, k in keys.items() if k.get("date", "") <= cutoff}
-    by_test = {r["test_id"]: r for r in storage.results_for_student(student_id)
-               if not unresolved_flags(r)}
+    by_test = {r["test_id"]: r for r in storage.results_for_student(student_id) if _counted(r)}
     rows, prev = [], None
     for test_id, key in keys.items():
         r = by_test.get(test_id)
-        tot = score(r, key)["total"] if r else None
+        sc = score(r, key) if r else None
+        tot = sc["total"] if sc else None
         change = round(tot - prev, 1) if (tot is not None and prev is not None) else None
         rows.append({"test_id": test_id, "title": key["title"], "date": key.get("date"),
-                     "total": tot, "change": change})
+                     "total": tot, "change": change,
+                     "sections": {c: s["scaled"] for c, s in sc["sections"].items()} if sc else {},
+                     "writing": sc["writing"]["mark"] if sc and sc["writing"] else None,
+                     "skills": sc["skills"] if sc else []})
         if tot is not None:
             prev = tot
     # Drop mocks that have not happened yet (after the last sat one)
     while rows and rows[-1]["total"] is None:
         rows.pop()
     return rows
+
+
+def recurring_weaknesses(prog: list[dict]) -> list[dict]:
+    """Skills that were a weakness (min-question rule applied) in RECURRING_MIN_MOCKS or more
+    mocks. Each row: skill, weak_in, mocks (sat with enough questions), cumulative accuracy."""
+    acc = defaultdict(lambda: {"weak_in": 0, "mocks": 0, "correct": 0, "total": 0})
+    for row in prog:
+        for s in row["skills"]:
+            a = acc[s["skill"]]
+            a["correct"] += s["correct"]
+            a["total"] += s["total"]
+            if s["enough"]:
+                a["mocks"] += 1
+                a["weak_in"] += s["weak"]
+    out = [{"skill": k, **v, "text": fmt_acc(v["correct"], v["total"])}
+           for k, v in acc.items() if v["weak_in"] >= settings.RECURRING_MIN_MOCKS]
+    return sorted(out, key=lambda r: (-r["weak_in"], r["correct"] / max(r["total"], 1), r["skill"]))
+
+
+def skill_summary(prog: list[dict]) -> list[dict]:
+    """Every skill across all counted mocks, weakest first (student page table)."""
+    acc = defaultdict(lambda: [0, 0, 0])  # correct, total, weak_in
+    for row in prog:
+        for s in row["skills"]:
+            acc[s["skill"]][0] += s["correct"]
+            acc[s["skill"]][1] += s["total"]
+            acc[s["skill"]][2] += s["weak"]
+    rows = [{**_skill_row(k, c, t), "weak_in": w} for k, (c, t, w) in acc.items()]
+    return sorted(rows, key=lambda r: (r["pct"], r["skill"]))

@@ -15,7 +15,7 @@
         {% if r.error %}<span class="sub">{{ r.error }}</span>{% endif %}
         <span class="sub num show-sm">{{ r.created_at[5:16].replace("T", " ") }}</span></td>
     <td class="num muted hide-sm">{{ r.created_at[:16].replace("T", " ") }}</td>
-    <td class="right">{% if r.status != "Retake photo" %}<a class="btn secondary sm" href="/review/{{ r.test_id }}/{{ r.upload_id }}">{{ "Review" if r.status == "Needs review" else "Open" }}</a>{% endif %}</td>
+    <td class="right">{% if r.status != "Retake photo" %}<a class="btn secondary sm" href="/review/{{ r.test_id }}/{{ r.upload_id }}">{{ {"Needs review": "Fix", "Uploaded": "Check"}.get(r.status, "Open") }}</a>{% endif %}</td>
   </tr>
   {% else %}
   <tr><td colspan="5" class="empty">No uploads yet.</td></tr>

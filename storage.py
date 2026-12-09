@@ -135,13 +135,22 @@ def save_result(r: dict) -> None:
     _atomic_write_json(result_path(r["test_id"], r["upload_id"]), r)
 
 
+# Status names used before the Verified step existed -> today's names.
+_OLD_STATUS = {"Ready": "Uploaded"}
+
+
+def _upgrade(r: dict) -> dict:
+    r["status"] = _OLD_STATUS.get(r.get("status"), r.get("status"))
+    return r
+
+
 def load_result(test_id: str, upload_id: str) -> dict:
-    return json.loads(result_path(test_id, upload_id).read_text())
+    return _upgrade(json.loads(result_path(test_id, upload_id).read_text()))
 
 
 def list_results(test_id: str | None = None) -> list[dict]:
     pattern = f"{test_id}/*.json" if test_id else "*/*.json"
-    out = [json.loads(p.read_text()) for p in settings.RESULT_DIR.glob(pattern)]
+    out = [_upgrade(json.loads(p.read_text())) for p in settings.RESULT_DIR.glob(pattern)]
     return sorted(out, key=lambda r: r.get("created_at", ""), reverse=True)
 
 

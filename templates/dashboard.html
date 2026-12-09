@@ -1,40 +1,42 @@
 {% extends "base.html" %}
 {% block content %}
-{% set ns = namespace(ready=0, review=0, retake=0, sent=0, approved=0) %}
-{% for c in counts.values() %}
-  {% set ns.ready = ns.ready + c.get("Ready", 0) %}{% set ns.review = ns.review + c.get("Needs review", 0) %}
-  {% set ns.retake = ns.retake + c.get("Retake photo", 0) %}{% set ns.sent = ns.sent + c.get("Sent", 0) %}{% set ns.approved = ns.approved + c.get("Approved", 0) %}
+{% set tiles = [("Needs review", "needs-review", "Needs review"), ("Uploaded", "uploaded", "To verify"),
+                ("Verified", "verified", "To approve"), ("Approved", "approved", "Approved"), ("Sent", "sent", "Sent")] %}
+{% set ns = namespace(total=0, n=0) %}
+{% set sums = {} %}
+{% for st, _, _ in tiles + [("Retake photo", "", "")] %}
+  {% set ns.n = 0 %}{% for c in counts.values() %}{% set ns.n = ns.n + c.get(st, 0) %}{% endfor %}
+  {% set _ = sums.update({st: ns.n}) %}{% set ns.total = ns.total + ns.n %}
 {% endfor %}
 <div class="page-head">
-  <div><h1>Dashboard</h1><p>{{ keys|length }} tests · {{ ns.ready + ns.review + ns.retake + ns.sent + ns.approved }} sheets scanned</p></div>
+  <div><h1>Dashboard</h1><p>{{ keys|length }} tests · {{ ns.total }} sheets scanned</p></div>
   <a class="btn" href="/scan">Scan sheets</a>
 </div>
 
 <div class="stats">
-  <div class="stat"><div class="stat-label"><span class="dot needs-review"></span>Needs review</div><div class="stat-value">{{ ns.review }}</div></div>
-  <div class="stat"><div class="stat-label"><span class="dot ready"></span>To approve</div><div class="stat-value">{{ ns.ready }}</div></div>
-  <div class="stat"><div class="stat-label"><span class="dot approved"></span>Approved</div><div class="stat-value">{{ ns.approved }}</div></div>
-  <div class="stat"><div class="stat-label"><span class="dot sent"></span>Sent</div><div class="stat-value">{{ ns.sent }}</div></div>
-  <div class="stat"><div class="stat-label"><span class="dot retake-photo"></span>Retake photo</div><div class="stat-value">{{ ns.retake }}</div></div>
+  {% for st, cls, label in tiles %}
+  <div class="stat"><div class="stat-label"><span class="dot {{ cls }}"></span>{{ label }}</div><div class="stat-value">{{ sums[st] }}</div></div>
+  {% endfor %}
 </div>
 
 <div class="section-head"><h2>Tests</h2></div>
 <div class="card table-wrap">
 <table>
-  <thead><tr><th>Test</th><th class="hide-sm">Date</th><th class="right">Review</th><th class="right">Ready</th><th class="right hide-sm">Approved</th><th class="right">Sent</th><th class="right hide-sm">Retake</th><th class="hide-sm"></th></tr></thead>
+  <thead><tr><th>Test</th><th class="hide-sm">Date</th><th class="right">Review</th><th class="right">Verify</th>
+    <th class="right hide-sm">Approve</th><th class="right hide-sm">Approved</th><th class="right">Sent</th><th class="right hide-sm">Retake</th><th class="hide-sm"></th></tr></thead>
   <tbody>
   {% for tid, k in keys.items() %}
   {% set c = counts[tid] %}
   <tr>
     <td><a href="/scan?test={{ tid }}"><strong>{{ k.title }}</strong></a></td>
     <td class="num muted hide-sm">{{ k.date }}</td>
-    {% for st in ["Needs review", "Ready", "Approved", "Sent", "Retake photo"] %}
-    <td class="right num {{ 'zero' if not c.get(st) }} {{ 'hide-sm' if st in ('Retake photo', 'Approved') }}">{{ c.get(st) or "–" }}</td>
+    {% for st in ["Needs review", "Uploaded", "Verified", "Approved", "Sent", "Retake photo"] %}
+    <td class="right num {{ 'zero' if not c.get(st) }} {{ 'hide-sm' if st in ('Retake photo', 'Approved', 'Verified') }}">{{ c.get(st) or "–" }}</td>
     {% endfor %}
     <td class="right hide-sm"><a class="btn secondary sm" href="/reports?test={{ tid }}">Reports</a></td>
   </tr>
   {% else %}
-  <tr><td colspan="8" class="empty">No tests loaded yet. Run <code>tools/csv_to_keys.py</code>.</td></tr>
+  <tr><td colspan="9" class="empty">No tests loaded yet. Run <code>tools/import_bank.py</code>.</td></tr>
   {% endfor %}
   </tbody>
 </table>

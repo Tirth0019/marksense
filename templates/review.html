@@ -2,52 +2,71 @@
 {% block title %}Review{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><p><a href="/scan?test={{ r.test_id }}" class="muted" style="text-decoration:none">← {{ r.test_id }}</a></p>
-    <h1>Review sheet</h1></div>
+  <div><p><a href="/scan?test={{ r.test_id }}" class="muted back">← {{ r.test_id }}</a></p>
+    <h1>Check sheet</h1></div>
   <span class="status {{ r.status|lower|replace(' ', '-') }}"><span class="dot"></span>{{ r.status }}</span>
 </div>
-{% if r.status == "Approved" %}<div class="notice info">This report is approved. Saving a change sends it back to Ready, so it needs approving again.</div>{% endif %}
-{% if r.problems %}<div class="notice warn">To fix: {{ r.problems|join(" · ") }}</div>{% endif %}
+{% if error %}<div class="notice warn" role="alert">{{ error }}</div>{% endif %}
+{% if r.status in ("Verified", "Approved") %}<div class="notice info">Verified{% if r.verified_by %} by {{ r.verified_by }}{% endif %}. Changing an answer or the student ID undoes this{% if r.status == "Approved" %} and the approval{% endif %}; a Writing change only needs approving again.</div>{% endif %}
+{% if r.problems %}<div class="notice warn">To fix before verifying: {{ r.problems|join(" · ") }}</div>{% endif %}
+
 <div class="split">
   <div class="card sheet-frame">{% if r.debug %}<a href="/files/{{ r.debug }}" target="_blank" title="Open full size"><img class="sheet"
       src="/files/{{ r.debug }}?w=1200" srcset="/files/{{ r.debug }}?w=800 800w, /files/{{ r.debug }}?w=1200 1200w, /files/{{ r.debug }} 1680w"
       sizes="(max-width: 860px) 100vw, 55vw" width="1680" height="2376" decoding="async" alt="Flattened sheet"></a>
     <small class="show-sm tap-hint">Tap the sheet to zoom</small>{% else %}<p class="empty">No image</p>{% endif %}</div>
-  <div>
-    <form method="post" class="card">
-      <div class="card-body">
-        <label>Student ID
-          <input name="student_id" value="{{ r.student_id or '' }}" pattern="\d{6}" list="ids" inputmode="numeric"
-                 {% if r.id_flagged or r.student_id not in students %}class="warn-input"{% endif %}>
-          <datalist id="ids">{% for sid, s in students.items() %}<option value="{{ sid }}">{{ s.name }}</option>{% endfor %}</datalist>
-          {% if r.student_id in students %}<span class="hint">{{ students[r.student_id].name }} · {{ students[r.student_id].batch }}</span>
-          {% elif r.student_id %}<span class="hint">{{ r.student_id }} isn't on the student list.
-            <a href="/students/new?id={{ r.student_id }}&next=/review/{{ r.test_id }}/{{ r.upload_id }}">Add as a new student</a>, then save this review.</span>{% endif %}
-        </label>
-        <div class="q-head" style="margin:0"><h2>Flagged questions</h2><span class="muted">{{ flagged|length }}</span></div>
-        {% for q, v in flagged.items() %}
-        <div class="q">
-          <div class="q-head"><strong>{{ q }}</strong><small>{{ v.reason }}</small></div>
-          <div class="choices">
-            {% for opt in settings.OPTIONS %}
-            <label class="choice"><input type="radio" name="q_{{ q }}" value="{{ opt }}" {% if r.overrides.get(q) == opt %}checked{% endif %}>
-              <span>{{ opt }}<small>{{ (v.fills[opt] * 100)|round|int }}%</small></span></label>
-            {% endfor %}
-            <label class="choice"><input type="radio" name="q_{{ q }}" value="blank" {% if q in r.overrides and r.overrides[q] is none %}checked{% endif %}>
-              <span>—<small>blank</small></span></label>
+
+  <form method="post" class="card" id="review">
+    <div class="card-body">
+      <label>Student ID
+        <input name="student_id" value="{{ r.student_id or '' }}" pattern="\d{6}" list="ids" inputmode="numeric"
+               {% if r.id_flagged or r.student_id not in students %}class="warn-input"{% endif %}>
+        <datalist id="ids">{% for sid, s in students.items() %}<option value="{{ sid }}">{{ s.name }}</option>{% endfor %}</datalist>
+        {% if r.student_id in students %}<span class="hint">{{ students[r.student_id].name }} · {{ students[r.student_id].batch }}</span>
+        {% elif r.student_id %}<span class="hint">{{ r.student_id }} isn't on the student list.
+          <a href="/students/new?id={{ r.student_id }}&next=/review/{{ r.test_id }}/{{ r.upload_id }}">Add as a new student</a>, then save this page.</span>{% endif %}
+      </label>
+
+      <div>
+        <div class="q-head" style="margin:0 0 .4rem"><h2>All answers</h2>
+          <span class="legend"><span class="k unclear">unclear {{ counts.unclear }}</span><span class="k multiple">multiple {{ counts.multiple }}</span><span class="k blank">blank {{ counts.blank }}</span><span class="k changed">changed {{ counts.changed }}</span></span></div>
+        <p class="hint" style="margin-bottom:.6rem">Compare with the photo. Choose an answer for every highlighted <b>?</b>; change any that were read wrongly.</p>
+        {% for g in grid %}
+        <fieldset class="answers">
+          <legend>{{ g.label }}</legend>
+          <div class="agrid">
+          {% for c in g.cells %}
+            <label class="acell {{ c.state }}" title="{{ c.reason or c.state }}{% if c.fills %} · fills {% for o, f in c.fills.items() %}{{ o }} {{ (f * 100)|round|int }}%{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}">
+              <span class="qn">{{ c.q }}</span>
+              <select name="q_{{ c.qid }}" aria-label="{{ g.label }} question {{ c.q }}">
+                {% if c.cur == "" %}<option value="" selected>?</option>{% endif %}
+                {% for o in settings.OPTIONS %}<option value="{{ o }}" {% if c.cur == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
+                <option value="blank" {% if c.cur == "blank" %}selected{% endif %}>–</option>
+              </select>
+            </label>
+          {% endfor %}
           </div>
-        </div>
-        {% else %}
-        <p class="muted">Nothing flagged on this sheet.</p>
+        </fieldset>
         {% endfor %}
-        <div class="save-bar"><button type="submit">Save review</button></div>
       </div>
-    </form>
-    <form method="post" action="/review/{{ r.test_id }}/{{ r.upload_id }}/discard" class="actions"
-          onsubmit="return confirm('Discard this photo? Use this for retakes and duplicates.')">
-      <small>Wrong photo or a duplicate?</small>
-      <button class="danger sm">Discard photo</button>
-    </form>
-  </div>
+
+      {% if settings.WRITING %}
+      <label>{{ settings.WRITING.label }} mark <span class="muted" style="font-weight:400">(out of {{ '%g'|format(settings.WRITING.marks) }})</span>
+        <input name="writing" value="{{ '%g'|format(writing) if writing is not none else '' }}" inputmode="decimal" style="max-width:120px">
+        <span class="hint">From the box on the sheet. Can be added later on the Reports page. Needed before approving.</span>
+      </label>
+      {% endif %}
+
+      <div class="save-bar form-foot">
+        <button type="submit" name="action" value="verify">Save and mark verified</button>
+        <button type="submit" name="action" value="save" class="secondary">Save only</button>
+      </div>
+    </div>
+  </form>
 </div>
+<form method="post" action="/review/{{ r.test_id }}/{{ r.upload_id }}/discard" class="actions"
+      onsubmit="return confirm('Discard this photo? Use this for retakes and duplicates.')">
+  <small>Wrong photo or a duplicate?</small>
+  <button class="danger sm">Discard photo</button>
+</form>
 {% endblock %}

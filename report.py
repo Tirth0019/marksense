@@ -4,7 +4,8 @@
   Overall       rating band (from settings.BANDS) + one factual sentence
   Snapshot      one row per section: band pill, score, strongest / weakest skill
   Progress      numbered list across mocks + line chart (gaps for missed mocks)
-  Strengths / Focus areas   two coloured boxes from the skill analysis
+  Strengths / Focus areas   two coloured boxes from the skill analysis (min-question rule)
+  Recurring focus areas     skills weak in several mocks (only when there are some)
   Skills to work on         numbered, with the practice tip for each
   Momentum      short factual paragraph about the trend
 All wording is generated from numbers only - nothing is claimed that the marks don't show.
@@ -114,15 +115,21 @@ def _header(student: dict, key: dict, result: dict) -> list:
 
 def _overall(name: str, sc: dict) -> list:
     band, _ = settings.band_for(sc["total"], sc["max_total"])
-    secs = sorted(sc["sections"].values(), key=lambda s: s["scaled"], reverse=True)
-    text = (f"{name} scored <b>{sc['total']:g} out of {sc['max_total']}</b> on this mock. "
-            f"The strongest section was {secs[0]['label']} ({secs[0]['correct']} of "
-            f"{secs[0]['of']} correct)")
-    if secs[-1]["scaled"] < secs[0]["scaled"]:
-        text += (f", and the most room to grow is in {secs[-1]['label']} "
-                 f"({secs[-1]['correct']} of {secs[-1]['of']}).")
-    else:
-        text += "."
+    # rank sections by share of their marks, so a 50-mark section compares fairly
+    secs = sorted((s for s in sc["sections"].values() if s["scaled"] is not None),
+                  key=lambda s: s["scaled"] / s["marks"], reverse=True)
+    text = f"{name} scored <b>{sc['total']:g} out of {sc['max_total']:g}</b> on this mock."
+    if secs:
+        text += f" The strongest section was {secs[0]['label']} ({secs[0]['text']} correct)"
+        if secs[-1]["scaled"] / secs[-1]["marks"] < secs[0]["scaled"] / secs[0]["marks"]:
+            text += f", and the most room to grow is in {secs[-1]['label']} ({secs[-1]['text']})."
+        else:
+            text += "."
+    if not sc["complete"]:
+        missing = [s["label"] for s in sc["sections"].values() if s["scaled"] is None]
+        if sc["writing"] and sc["writing"]["mark"] is None:
+            missing.append(sc["writing"]["label"])
+        text += f" <font color='#C5221F'>Not included yet: {', '.join(missing)}.</font>"
     left = [Paragraph(_spaced("Overall rating"), LABEL), Spacer(1, 3), Paragraph(band, BIG)]
     box = Table([[left, Paragraph(text, BODY)]], colWidths=[45 * mm, PAGE_W - 45 * mm])
     box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), SOFT),
@@ -137,8 +144,11 @@ def _overall(name: str, sc: dict) -> list:
 def _snapshot(sc: dict) -> list:
     rows = []
     for s in sc["sections"].values():
-        band, colour = settings.band_for(s["scaled"], settings.MARKS_PER_SECTION)
-        detail = f"{s['correct']} of {s['of']} correct &middot; {s['scaled']:g} / {settings.MARKS_PER_SECTION}"
+        if s["scaled"] is None:
+            rows.append([Paragraph(f"<b>{s['label']}</b>", STRONG), Paragraph("Not marked on this mock.", SMALL)])
+            continue
+        band, colour = settings.band_for(s["scaled"], s["marks"])
+        detail = f"{s['text']} correct &middot; {s['scaled']:g} / {s['marks']:g}"
         lines = [_pill(band, colour), Spacer(1, 4), Paragraph(detail, STRONG)]
         notes = []
         if s.get("strongest"):
@@ -148,6 +158,14 @@ def _snapshot(sc: dict) -> list:
         if notes:
             lines.append(Paragraph(" ".join(notes), BODY))
         rows.append([Paragraph(f"<b>{s['label']}</b>", STRONG), lines])
+    if w := sc["writing"]:
+        if w["mark"] is None:
+            cell = Paragraph("Not entered yet.", SMALL)
+        else:
+            band, colour = settings.band_for(w["mark"], w["marks"])
+            cell = [_pill(band, colour), Spacer(1, 4),
+                    Paragraph(f"{w['mark']:g} / {w['marks']:g} &middot; marked by your tutor", STRONG)]
+        rows.append([Paragraph(f"<b>{w['label']}</b>", STRONG), cell])
     t = Table(rows, colWidths=[45 * mm, PAGE_W - 45 * mm])
     t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
                            ("LINEBELOW", (0, 0), (-1, -2), 0.6, RULE),
@@ -182,7 +200,7 @@ def _progress(student_id: str, test_id: str) -> tuple[list, list]:
         if r["total"] is None:
             score, change = Paragraph("Not sat", SMALL), ""
         else:
-            score = Paragraph(f"<b>{r['total']:g}</b> / 300", BODY)
+            score = Paragraph(f"<b>{r['total']:g}</b> / {settings.max_total():g}", BODY)
             change = "" if r["change"] is None else r["change"]
             if change != "":
                 col = "#1E8E3E" if change > 0 else ("#C5221F" if change < 0 else "#6B7785")
@@ -205,7 +223,7 @@ def _chart(rows) -> Image:
     ax.plot(range(len(rows)), ys, marker="o", color=settings.BRAND_COLOUR, linewidth=2)
     ax.set_xticks(range(len(rows)), [r["title"] for r in rows], fontsize=7,
                   rotation=0 if len(rows) <= 6 else 30)
-    ax.set_ylim(0, 300)
+    ax.set_ylim(0, settings.max_total())
     ax.tick_params(axis="y", labelsize=7)
     ax.grid(axis="y", alpha=0.25)
     ax.spines[["top", "right"]].set_visible(False)
@@ -218,9 +236,9 @@ def _chart(rows) -> Image:
 
 
 def _strengths_focus(sc: dict) -> list:
-    skills = sc["skills"]  # sorted weakest first
-    strong = [s for s in reversed(skills) if s["pct"] >= 75][:4]
-    weak = [s for s in skills if s["pct"] < 75][:4]
+    skills = sc["skills"]  # sorted weakest first; strong/weak need SKILL_MIN_QUESTIONS questions
+    strong = [s for s in reversed(skills) if s["strong"]][:4]
+    weak = [s for s in skills if s["weak"]][:4]
 
     def box(title, items, fg, bg, border, empty):
         content = [Paragraph(f"<b>{_spaced(title)}</b>", ParagraphStyle(
@@ -228,7 +246,7 @@ def _strengths_focus(sc: dict) -> list:
         for s in items:
             content.append(Paragraph(
                 f'<font color="{fg}">&bull;</font>&nbsp; {s["skill"]} '
-                f'<font color="#6B7785">({s["correct"]}/{s["total"]})</font>', BODY))
+                f'<font color="#6B7785">{s["text"]}</font>', BODY))
         if not items:
             content.append(Paragraph(empty, BODY))
         return content, bg, border
@@ -250,19 +268,31 @@ def _strengths_focus(sc: dict) -> list:
     return [KeepTogether([_section_title("Strengths & focus areas"), Spacer(1, 3 * mm), t])]
 
 
+def _recurring(prog: list) -> list:
+    rec = marking.recurring_weaknesses(prog)[:3]
+    if not rec:
+        return []
+    lines = [Paragraph(f'<font color="#C2410C">&bull;</font>&nbsp; <b>{r["skill"]}</b> '
+                       f'<font color="#6B7785">weaker in {r["weak_in"]} of {r["mocks"]} mocks '
+                       f'&middot; {r["text"]} overall</font>', BODY) for r in rec]
+    return [KeepTogether([_section_title("Recurring focus areas"), Spacer(1, 3 * mm), *lines])]
+
+
 def _skills_to_work_on(sc: dict) -> list:
     tips = storage.load_skills()
-    weak = [s for s in sc["skills"] if s["pct"] < 100][:3]
+    weak = [s for s in sc["skills"] if s["weak"]][:3]
     out = [_section_title("Skills to work on")]
     if not weak:
-        return out + [Spacer(1, 3 * mm), Paragraph("Every question correct. Excellent work.", BODY)]
+        msg = ("Every question correct. Excellent work." if all(s["pct"] == 100 for s in sc["skills"])
+               else f"No skill fell below {settings.SKILL_WEAK_PCT}% on this mock "
+                    f"(skills with fewer than {settings.SKILL_MIN_QUESTIONS} questions are not judged).")
+        return out + [Spacer(1, 3 * mm), Paragraph(msg, BODY)]
     rows = []
     for i, s in enumerate(weak, 1):
         num = Paragraph(f'<font color="#C5221F"><b>{i}</b></font>',
                         ParagraphStyle("rn", parent=BODY, alignment=1))
         body = [Paragraph(f"<b>{s['skill'].upper()}</b> "
-                          f'<font color="#6B7785">{s["correct"]} of {s["total"]} correct</font>',
-                          STRONG)]
+                          f'<font color="#6B7785">{s["text"]}</font>', STRONG)]
         if tip := tips.get(s["skill"]):
             body.append(Paragraph(tip, BODY))
         rows.append([num, body])
@@ -289,7 +319,7 @@ def _momentum(name: str, prog: list, sc: dict) -> list:
                 f"to {last['total']:g} ({direction}"
                 f"{'' if not diff else f' {abs(diff):g} marks'}). "
                 f"The best result so far is {best['total']:g} on {best['title']}. ")
-        if weak := [s for s in sc["skills"] if s["pct"] < 75][:2]:
+        if weak := [s for s in sc["skills"] if s["weak"]][:2]:
             text += ("Regular practice on " + " and ".join(s["skill"] for s in weak)
                      + " is the quickest way to lift the next score.")
     return [KeepTogether([_section_title("Overall momentum"), Spacer(1, 3 * mm),
@@ -300,7 +330,8 @@ def _fmt_date(iso: str | None) -> str:
     if not iso:
         return "-"
     try:
-        return date.fromisoformat(iso).strftime("%-d %b %Y")
+        d = date.fromisoformat(iso)
+        return f"{d.day} {d:%b %Y}"  # no %-d: it fails on Windows
     except ValueError:
         return iso
 
@@ -330,7 +361,8 @@ def build_report(result: dict, out_path: Path) -> Path:
     progress_block, prog = _progress(result["student_id"], result["test_id"])
     story = (_header(student, key, result) + _overall(name, sc) + _snapshot(sc)
              + [CondPageBreak(70 * mm)] + progress_block
-             + _strengths_focus(sc) + _skills_to_work_on(sc) + _momentum(name, prog, sc))
+             + _strengths_focus(sc) + _recurring(prog) + _skills_to_work_on(sc)
+             + _momentum(name, prog, sc))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     title = f"{key['title']} report"

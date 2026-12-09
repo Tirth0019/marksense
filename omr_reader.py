@@ -39,7 +39,7 @@ class SheetRead:
     student_id: str | None
     id_flagged: bool
     questions: dict             # "RC1" -> QuestionRead
-    status: str                 # "Ready" | "Needs review"
+    status: str                 # "Uploaded" (clean read) | "Needs review"
     debug_image: str | None = None
 
     def to_dict(self) -> dict:
@@ -157,7 +157,7 @@ def read_sheet(path: Path, debug_dir: Path | None = None) -> SheetRead:
         _draw_debug(warped, questions, debug_path)
 
     return SheetRead(student_id if not id_flagged else None, id_flagged, questions,
-                     "Needs review" if any_flag else "Ready", debug_path)
+                     "Needs review" if any_flag else "Uploaded", debug_path)
 
 
 def _draw_debug(warped, questions, out_path) -> None:
