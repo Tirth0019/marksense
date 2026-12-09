@@ -17,6 +17,14 @@
       <span class="hint">As it should appear on the parent report.</span>{{ err("name") }}
     </label>
 
+    <label>Year
+      <select name="year" required {% if errors.year %}class="invalid" aria-invalid="true"{% endif %}>
+        <option value="">Choose…</option>
+        {% for y in settings.YEAR_LEVELS %}<option {% if s.year == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
+      </select>
+      <span class="hint">Printed on the parent report. Both years sit the same papers.</span>{{ err("year") }}
+    </label>
+
     <label>Student ID
       {% if creating %}
       <input name="student_id" value="{{ s.student_id or '' }}" inputmode="numeric" pattern="\d{6}" maxlength="6" required

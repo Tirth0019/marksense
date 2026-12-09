@@ -14,3 +14,8 @@ patterns/
 *.tmp
 # sample reports contain real answers
 samples/
+
+# her question banks hold the real answers: copy them to the server by hand, never commit
+report_engine/banks/*.csv
+# report engine scratch output
+report_engine/output/

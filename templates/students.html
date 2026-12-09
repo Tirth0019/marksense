@@ -15,13 +15,13 @@
 <div class="toolbar"><input type="search" placeholder="Search name, ID or batch…" data-filter="#students" autocomplete="off" aria-label="Search students"></div>
 <div class="card table-wrap">
 <table id="students">
-  <thead><tr><th>Name</th><th>Batch</th><th class="hide-sm">Parent email</th><th></th></tr></thead>
+  <thead><tr><th>Name</th><th>Year · batch</th><th class="hide-sm">Parent email</th><th></th></tr></thead>
   <tbody>
   {% for sid, s in students.items() %}
-  <tr data-q="{{ (s.name ~ ' ' ~ sid ~ ' ' ~ s.batch)|lower }}">
+  <tr data-q="{{ (s.name ~ ' ' ~ sid ~ ' ' ~ s.year ~ ' ' ~ s.batch)|lower }}">
     <td><a href="/students/{{ sid }}" class="person"><span class="avatar">{{ initials(s.name) }}</span>
         <span>{{ s.name }}<span class="sub num">{{ sid }}</span></span></a></td>
-    <td>{{ s.batch }}</td>
+    <td>{% if s.year %}{{ s.year }}{% else %}<span class="tag">Year not set</span>{% endif %}{% if s.batch %}<span class="sub">{{ s.batch }}</span>{% endif %}</td>
     <td class="muted hide-sm">{{ s.parent_email }}{% if s.parent_email_2 %} <span class="tag" title="{{ s.parent_email_2 }}">+1</span>{% endif %}</td>
     <td class="right">{% if s.opt_out %}<span class="tag">Opted out</span> {% endif %}<a class="btn secondary sm hide-sm" href="/students/{{ sid }}/sheet.pdf" target="_blank">Sheet</a> <a class="btn secondary sm" href="/students/{{ sid }}/edit">Edit</a></td>
   </tr>

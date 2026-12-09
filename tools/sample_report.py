@@ -1,15 +1,18 @@
-"""Build a sample parent report + correction sheet from the real question bank, for client sign-off.
+"""Sample parent reports + correction sheets for client sign-off, made the way MarkSense makes them.
 
-Runs in a throwaway data folder: nothing touches students.csv, answer_keys/ or data/, and no
-demo keys can leak in (e.g. as "the next mock"). The student is fictional.
+Her six simulated students (report_engine/examples/responses_mock1_SAMPLE.csv) go through the real
+pipeline: checked sheets -> exporter -> her report engine. It also checks that the exporter writes
+her sample CSV back exactly, so the format is proven to match.
 
-    python tools/sample_report.py --mocks mocks.csv BANK.csv [BANK.csv ...] [--mock 1] [--out samples]
+Runs in a throwaway data folder: nothing touches students.csv, answer_keys/ or data/.
 
-The PDFs contain the real answers: keep them out of git (samples/ is ignored).
+    python tools/sample_report.py [--mocks mocks.csv] [--responses CSV] [--out samples]
+
+Needs her question banks in report_engine/banks/. The PDFs hold real answers: samples/ is not in git.
 """
 import argparse
+import csv
 import os
-import random
 import shutil
 import sys
 import tempfile
@@ -28,59 +31,71 @@ settings.KEYS_DIR.mkdir(parents=True)
 import corrections  # noqa: E402
 import import_bank  # noqa: E402
 import marking  # noqa: E402
-import report  # noqa: E402
+import parent_reports  # noqa: E402
 import storage  # noqa: E402
 
-STUDENT = {"student_id": "200001", "name": "Ava Sample", "parent_email": "parent@example.com",
-           "parent_email_2": "", "batch": "Year 5", "opt_out": ""}
-# Fraction answered correctly per section, plus a couple of blanks: a believable mid-range child.
-RIGHT = {"RC": 0.74, "QR": 0.66, "AR": 0.6}
-WRITING = 52
+CODE = {s["label"]: s["code"] for s in settings.SECTIONS}
+
+
+def _safe(text: str) -> str:
+    return "".join(c for c in text if c.isalnum() or c in " -_()").strip()
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("bank", nargs="+")
-    ap.add_argument("--mocks", required=True)
-    ap.add_argument("--mock", default="1")
+    ap.add_argument("--mocks", default=str(settings.BASE_DIR / "mocks.csv"))
+    ap.add_argument("--responses", default=str(settings.ENGINE_DIR / "examples" / "responses_mock1_SAMPLE.csv"))
     ap.add_argument("--out", default=str(settings.BASE_DIR / "samples"))
     a = ap.parse_args(argv)
+    parent_reports.BACKGROUND = False
     try:
-        if import_bank.main([*a.bank, "--mocks", a.mocks, "--out", str(settings.KEYS_DIR)]):
+        banks = sorted(str(p) for p in settings.ENGINE_BANKS_DIR.glob("question_bank_*.csv"))
+        if not banks or import_bank.main([*banks, "--mocks", a.mocks, "--out", str(settings.KEYS_DIR)]):
+            print("could not import the banks in report_engine/banks/")
             return 1
-        test_id = f"mock_test_{a.mock}"
-        key = storage.load_key(test_id)
-        storage.save_students({STUDENT["student_id"]: STUDENT})
+        with open(a.responses, newline="", encoding="utf-8-sig") as f:
+            given = list(csv.DictReader(f))
+        title = given[0]["mock"]
+        test_id = next(t for t, k in storage.load_keys().items() if k["title"] == title)
 
-        rnd = random.Random(2026)
-        qs = {}
-        for code, items in key["sections"].items():
-            blanks = set(rnd.sample(range(1, len(items) + 1), 2 if code != "RC" else 1))
-            for it in items:
-                if it["q"] in blanks:
-                    ans = None
-                elif rnd.random() < RIGHT.get(code, 0.6):
-                    ans = it["answer"]
-                else:
-                    ans = rnd.choice([o for o in settings.OPTIONS if o != it["answer"]])
-                qs[f"{code}{it['q']}"] = {"answer": ans, "flagged": False, "reason": "", "fills": {}}
-        r = {"upload_id": "sample", "test_id": test_id, "created_at": storage.now_iso(),
-             "student_id": STUDENT["student_id"], "questions": qs, "overrides": {}, "error": None,
-             "status": "Approved", "writing": WRITING}
-        storage.save_result(r)
+        students, results = {}, {}
+        for row in given:
+            sid = row["student_id"]
+            students.setdefault(sid, {"student_id": sid, "name": row["student_name"], "year": row["year_level"],
+                                      "parent_email": f"parent{sid}@example.com", "parent_email_2": "",
+                                      "batch": "", "opt_out": ""})
+            r = results.setdefault(sid, {"upload_id": f"sample-{sid}", "test_id": test_id, "student_id": sid,
+                                         "created_at": storage.now_iso(), "questions": {}, "overrides": {},
+                                         "error": None, "status": "Verified"})
+            if row["section"] == "Writing":
+                r["writing"] = float(row["response"])
+            else:   # what the reader would have stored after a tutor checked the sheet
+                r["questions"][f"{CODE[row['section']]}{row['question']}"] = {
+                    "answer": row["response"] or None, "flagged": False, "reason": "", "fills": {}}
+        storage.save_students(students)
+        for r in results.values():
+            storage.save_result(r)
+
+        exported = parent_reports.export_rows(test_id)
+        same = sorted(tuple(r.values()) for r in exported) == sorted(tuple(r.values()) for r in given)
+        print(f"exporter output identical to {Path(a.responses).name}: {'yes' if same else 'NO'}")
+        manifest = parent_reports.build(test_id)
 
         out = Path(a.out)
         out.mkdir(parents=True, exist_ok=True)
-        name = f"Sample - {key['title']}"
-        rep = report.build_report(r, out / f"{name} report.pdf")
-        cor = corrections.build_corrections(r, out / f"{name} corrections.pdf")
-        sc = marking.score(r, key)
-        print(f"Total {sc['total']} / {sc['max_total']:g}  band {settings.band_for(sc['total'])[0]}")
-        for c, s in sc["sections"].items():
-            print(f"  {s['label']}: {s['text']} -> {s['scaled']}")
-        print(f"  Writing: {WRITING}")
-        print(f"wrote {rep}\nwrote {cor}")
-        return 0
+        key = storage.load_key(test_id)
+        built = parent_reports.ready_dir(test_id)
+        for sid in manifest["students"]:
+            s, r = students[sid], results[sid]
+            name = f"{_safe(s['name'])} - {key['title']}"
+            shutil.copy2(built / f"{sid}.pdf", out / f"{name} report.pdf")
+            corrections.build_corrections(r, out / f"{name} corrections.pdf")
+            sc = marking.score(r, key)
+            secs = "  ".join(f"{x['label'].split()[0]} {x['correct']}/35={x['scaled']:g}" for x in sc["sections"].values())
+            print(f"{s['name']:<15} {s['year']}  {secs}  Writing {r['writing']:g}  "
+                  f"total {sc['total']:g} {settings.band_for(sc['total'])[0]}")
+        print(f"wrote {2 * len(manifest['students'])} PDFs to {out}")
+        return 0 if same else 1
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
 

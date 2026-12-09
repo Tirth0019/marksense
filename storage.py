@@ -10,7 +10,6 @@ Layout under data/:
 """
 import csv
 import json
-import re
 import os
 import tempfile
 import threading
@@ -21,7 +20,7 @@ from pathlib import Path
 import settings
 
 # New columns go at the END so older students.csv files still load.
-STUDENT_FIELDS = ["student_id", "name", "parent_email", "batch", "opt_out", "parent_email_2"]
+STUDENT_FIELDS = ["student_id", "name", "parent_email", "batch", "opt_out", "parent_email_2", "year"]
 STUDENT_BACKUPS_KEPT = 50
 
 # One worker process (deploy/marksense.service), so a thread lock is enough to stop
@@ -133,15 +132,11 @@ def load_key(test_id: str) -> dict:
 
 
 def load_skills() -> dict[str, str]:
-    """skill name -> practice tip, exactly as in skills.json (go_live_check reads DRAFT marks)."""
-    if not settings.SKILLS_FILE.exists():
+    """skill name -> practice tip, from the report engine's tips.csv (her master skill list)."""
+    if not settings.TIPS_FILE.exists():
         return {}
-    return json.loads(settings.SKILLS_FILE.read_text(encoding="utf-8"))
-
-
-def parent_tips() -> dict[str, str]:
-    """The tips as parents see them: a "DRAFT:" marker is never shown in a report or email."""
-    return {k: re.sub(r"^\s*DRAFT\s*:\s*", "", v, flags=re.IGNORECASE) for k, v in load_skills().items()}
+    with open(settings.TIPS_FILE, newline="", encoding="utf-8-sig") as f:
+        return {r["skill"]: r.get("tip") or "" for r in csv.DictReader(f) if r.get("skill")}
 
 
 # ---------------------------------------------------------------- results

@@ -7,6 +7,7 @@ from collections import defaultdict
 
 import settings
 import storage
+from report_engine import rules  # the skill levels: one source for the report and the web pages
 
 # Statuses whose sheet has been checked by a person (scores count for progress).
 CHECKED = ("Verified", "Approved", "Sent")
@@ -40,12 +41,13 @@ def fmt_acc(correct: int, total: int) -> str:
 
 
 def _skill_row(skill: str, correct: int, total: int) -> dict:
-    pct = round(100 * correct / total) if total else 0
-    enough = total >= settings.SKILL_MIN_QUESTIONS
-    return {"skill": skill, "correct": correct, "total": total, "pct": pct,
-            "text": fmt_acc(correct, total), "enough": enough,
-            "weak": enough and pct < settings.SKILL_WEAK_PCT,
-            "strong": enough and pct >= settings.SKILL_STRONG_PCT}
+    """Level as on the parent report (rules.py). Judged on the exact %, so 69.6% is Developing,
+    as in the report, even though it is shown rounded as 70%."""
+    exact = 100 * correct / total if total else 0
+    level = rules.level_name(exact, total)
+    return {"skill": skill, "correct": correct, "total": total, "pct": round(exact),
+            "text": fmt_acc(correct, total), "enough": total >= rules.MIN_Q, "level": level,
+            "weak": level == "Needs focus", "strong": level == "Strong"}
 
 
 def score(result: dict, key: dict) -> dict:
@@ -143,7 +145,7 @@ def progress(student_id: str, up_to_test: str | None = None) -> list[dict]:
 
 
 def recurring_weaknesses(prog: list[dict]) -> list[dict]:
-    """Skills that were a weakness (min-question rule applied) in RECURRING_MIN_MOCKS or more
+    """Skills at "Needs focus" (min-question rule applied) in RECURRING_MIN_MOCKS or more
     mocks. Each row: skill, weak_in, mocks (sat with enough questions), cumulative accuracy."""
     acc = defaultdict(lambda: {"weak_in": 0, "mocks": 0, "correct": 0, "total": 0})
     for row in prog:

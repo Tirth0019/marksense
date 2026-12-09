@@ -8,6 +8,7 @@ import support
 from support import call
 
 import app
+import parent_reports
 import settings
 import storage
 
@@ -18,7 +19,7 @@ class StudentRoutesTest(unittest.TestCase):
 
     def add(self, **over):
         data = {"student_id": "200001", "name": "Ava Lee", "parent_email": "mum@x.com",
-                "parent_email_2": "", "batch": "Sat AM", **over}
+                "parent_email_2": "", "batch": "Sat AM", "year": "Year 5", **over}
         return call(app.app, "POST", "/students/new", data)
 
     def test_new_form_suggests_200001_on_an_empty_list(self):
@@ -46,6 +47,8 @@ class StudentRoutesTest(unittest.TestCase):
             "bad 2nd email": ({"student_id": "200002", "parent_email_2": "nope"}, "or leave this empty"),
             "same 2nd email": ({"student_id": "200002", "parent_email_2": "mum@x.com"}, "same as the first"),
             "excel formula": ({"student_id": "200002", "name": "=HYPERLINK(1)"}, "start with"),
+            "no year": ({"student_id": "200002", "year": ""}, "Choose Year 4 or Year 5"),
+            "year 6": ({"student_id": "200002", "year": "Year 6"}, "Choose Year 4 or Year 5"),
         }
         for label, (over, message) in cases.items():
             with self.subTest(label):
@@ -58,12 +61,12 @@ class StudentRoutesTest(unittest.TestCase):
         self.add(parent_email_2="dad@x.com")
         res = call(app.app, "POST", "/students/200001/edit",
                    {"student_id": "999999", "name": "Ava Lee", "parent_email": "mum@x.com",
-                    "parent_email_2": "", "batch": "Sun PM", "opt_out": "yes"})
+                    "parent_email_2": "", "batch": "Sun PM", "opt_out": "yes", "year": "Year 4"})
         self.assertEqual(res.status, 303)
         s = storage.load_students()
         self.assertEqual(list(s), ["200001"])                              # ID can't change
-        self.assertEqual((s["200001"]["batch"], s["200001"]["opt_out"], s["200001"]["parent_email_2"]),
-                         ("Sun PM", "yes", ""))
+        self.assertEqual((s["200001"]["batch"], s["200001"]["opt_out"], s["200001"]["parent_email_2"],
+                          s["200001"]["year"]), ("Sun PM", "yes", "", "Year 4"))
 
     def test_remove_keeps_backup_and_is_audited(self):
         self.add()
@@ -130,10 +133,14 @@ class ApprovedFlowTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def _fake_send(self, to, name, title, pdf, next_mock=None):
+    def _fake_send(self, to, name, title, pdf, next_mock=None, filename=None):
         self.sent.append({"to": to, "name": name, "title": title, "next": (next_mock or {}).get("date"),
-                          "pdf": pdf.read_bytes()[:4]})
+                          "pdf": pdf.read_bytes()[:4], "bytes": pdf.read_bytes(), "filename": filename,
+                          "path": pdf})
         return ", ".join(to)
+
+    def build(self):
+        return parent_reports.build("mock_test_1")
 
     def status(self, uid):
         return storage.load_result("mock_test_1", uid)["status"]
@@ -168,8 +175,13 @@ class ApprovedFlowTest(unittest.TestCase):
         self.assertIn('"writing"', settings.LOG_FILE.read_text())
 
     def test_preview_then_approve_then_send(self):
+        waiting = call(app.app, "GET", "/reports/mock_test_1/u1/pdf")     # not built yet: no stale PDF
+        self.assertEqual(waiting.status, 503)
+        self.assertIn("being built", waiting.text)
+        self.build()
         pdf = call(app.app, "GET", "/reports/mock_test_1/u1/pdf")
         self.assertEqual((pdf.status, pdf.body[:4]), (200, b"%PDF"))
+        self.assertEqual(pdf.body, (settings.REPORT_DIR / "mock_test_1" / "parent" / "200001.pdf").read_bytes())
         email = call(app.app, "GET", "/reports/mock_test_1/u1/email")
         self.assertIn("Ava", email.text)
         self.assertIn("Sunday 24 January 2027", email.text)               # next mock from the keys
@@ -182,6 +194,22 @@ class ApprovedFlowTest(unittest.TestCase):
         self.assertEqual(self.status("u1"), "Sent")
         self.assertEqual(self.sent[0]["to"], ["a@x.com", "a2@x.com"])     # both parents
         self.assertEqual((self.sent[0]["next"], self.sent[0]["pdf"]), ("2027-01-24", b"%PDF"))
+        self.assertEqual(self.sent[0]["bytes"], pdf.body)                   # her report, as previewed
+        self.assertEqual(self.sent[0]["filename"], "Ava Lee - Mock Test 1 report.pdf")
+        kept = settings.DATA_DIR / storage.load_result("mock_test_1", "u1")["sent_pdf"]
+        self.assertEqual(kept.read_bytes(), pdf.body)                       # a copy of what was sent
+
+    def test_nothing_is_sent_from_an_out_of_date_build(self):
+        self.build()
+        self.post("/reports/mock_test_1/u1/approve")
+        self.post("/results/mock_test_1/u2/writing", {"writing": "70"})    # Ben's mark: class average moves
+        self.assertEqual(parent_reports.status("mock_test_1")["state"], "stale")
+        self.assertEqual(self.post("/reports/mock_test_1/u1/send").status, 503)
+        self.assertEqual(call(app.app, "GET", "/reports/mock_test_1/download.zip").status, 503)
+        self.assertEqual(self.sent, [])
+        self.post("/reports/mock_test_1/build")                             # the Rebuild button
+        self.assertEqual(parent_reports.status("mock_test_1")["state"], "ready")
+        self.assertEqual(self.post("/reports/mock_test_1/u1/send").status, 303)
 
     def test_undo_approval_goes_back_to_verified(self):
         self.post("/reports/mock_test_1/u1/approve")
@@ -207,6 +235,10 @@ class ApprovedFlowTest(unittest.TestCase):
         self.assertEqual((self.status("u4"), self.status("u6")), ("Needs review", "Verified"))
         self.post("/reports/mock_test_1/u2/approve", {"undo": "1"})       # Ben back to Verified
 
+        self.assertEqual(self.post("/reports/mock_test_1/send-all").status, 409)   # 2 sheets not ready
+        self.post("/review/mock_test_1/u4/discard")
+        self.post("/review/mock_test_1/u6/discard")
+        self.build()
         res = self.post("/reports/mock_test_1/send-all")
         self.assertEqual(res.location, "/reports?test=mock_test_1&sending=1")
         self.assertEqual([s["name"] for s in self.sent], ["Ava Lee"])      # Ben not approved, Cy opted out
@@ -292,10 +324,18 @@ class OutputsTest(unittest.TestCase):
     def test_zip_has_report_and_corrections_for_checked_sheets_only(self):
         import io
         import zipfile
+        waiting = call(app.app, "GET", "/reports/mock_test_1/download.zip")   # u3 not checked yet
+        self.assertEqual(waiting.status, 409)
+        self.assertIn("1 sheet(s) still to check", waiting.text)
+        call(app.app, "POST", "/review/mock_test_1/u3/discard")
+        parent_reports.build("mock_test_1")
         res = call(app.app, "GET", "/reports/mock_test_1/download.zip")
         self.assertEqual((res.status, res.headers["content-type"]), (200, "application/zip"))
-        names = sorted(zipfile.ZipFile(io.BytesIO(res.body)).namelist())
+        z = zipfile.ZipFile(io.BytesIO(res.body))
+        names = sorted(z.namelist())
         self.assertEqual(len(names), 4)
+        self.assertEqual(z.read("Ava Lee (200001) - Mock Test 1 report.pdf"),        # her report, as built
+                         (settings.REPORT_DIR / "mock_test_1" / "parent" / "200001.pdf").read_bytes())
         self.assertTrue(all("/" not in n and ".." not in n for n in names))
         self.assertIn("Ava Lee (200001) - Mock Test 1 corrections.pdf", names)
 
@@ -316,19 +356,19 @@ class StudentImportTest(unittest.TestCase):
                     files={"file": ("students.csv", text.encode("utf-8-sig"), "text/csv")})
 
     def test_import_adds_and_updates(self):
-        res = self.upload("name,parent_email,parent_email_2,student_id,batch,opt_out\n"
-                          "New Kid,new@x.com,new2@x.com,,Sun PM,no\n"
-                          "Ava Lee,mum@x.com,,200001,Sat PM,yes\n")
+        res = self.upload("name,year,parent_email,parent_email_2,student_id,batch,opt_out\n"
+                          "New Kid,4,new@x.com,new2@x.com,,Sun PM,no\n"
+                          "Ava Lee,Year 5,mum@x.com,,200001,Sat PM,yes\n")
         self.assertEqual(res.status, 200)
         self.assertIn("1 added, 1 updated", res.text)
         s = storage.load_students()
-        self.assertEqual((s["200002"]["name"], s["200002"]["parent_email_2"], s["200002"]["opt_out"]),
-                         ("New Kid", "new2@x.com", ""))
+        self.assertEqual((s["200002"]["name"], s["200002"]["parent_email_2"], s["200002"]["opt_out"],
+                          s["200002"]["year"]), ("New Kid", "new2@x.com", "", "Year 4"))
         self.assertEqual((s["200001"]["batch"], s["200001"]["opt_out"]), ("Sat PM", "yes"))
         self.assertIn('"student-import"', settings.LOG_FILE.read_text())
 
     def test_one_bad_row_imports_nothing(self):
-        res = self.upload("name,parent_email\nGood One,g@x.com\nBad One,not-an-email\n")
+        res = self.upload("name,year,parent_email\nGood One,Y5,g@x.com\nBad One,5,not-an-email\n")
         self.assertEqual(res.status, 400)
         self.assertIn("Row 3", res.text)
         self.assertEqual(list(storage.load_students()), ["200001"])
@@ -336,6 +376,11 @@ class StudentImportTest(unittest.TestCase):
     def test_missing_columns_and_empty_file(self):
         self.assertEqual(self.upload("first,last\nA,B\n").status, 400)
         self.assertEqual(self.upload("").status, 400)
+        no_year = self.upload("name,parent_email\nA,a@x.com\n")             # year column is required
+        self.assertEqual(no_year.status, 400)
+        self.assertIn("name, year and parent_email", no_year.text)
+        bad_year = self.upload("name,year,parent_email\nA,Year 6,a@x.com\n")
+        self.assertIn("Choose Year 4 or Year 5", bad_year.text)
 
 
 class ServiceModeTest(unittest.TestCase):
@@ -457,10 +502,9 @@ class PrintAndGuideTest(unittest.TestCase):
         self.assertEqual((res.status, res.body[:4]), (200, b"%PDF"))
         self.assertEqual(res.body.count(b"/Type /Page\n"), 1)
 
-    def test_draft_marker_never_reaches_parents(self):
-        settings.SKILLS_FILE.write_text(json.dumps({"Skill A": "DRAFT: Tip A", "Skill B": " draft :Tip B"}))
-        self.assertEqual(storage.parent_tips(), {"Skill A": "Tip A", "Skill B": "Tip B"})
-        self.assertEqual(storage.load_skills()["Skill A"], "DRAFT: Tip A")   # go_live_check still sees it
+    def test_skill_list_and_tips_come_from_her_tips_csv(self):
+        self.assertEqual(storage.load_skills(), {"Skill A": "Tip A", "Skill B": "Tip B"})
+        self.assertFalse((settings.BASE_DIR / "skills.json").exists())   # retired: one tip list only
 
 
 if __name__ == "__main__":

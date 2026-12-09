@@ -83,8 +83,8 @@ class ImportBankTest(unittest.TestCase):
 
     def test_any_problem_writes_nothing(self):
         cases = {
-            "unknown skill": (dict(skill="Skill Z"), None, "not in skills.json"),
-            "trailing space": (dict(skill="Skill A "), None, "not in skills.json"),
+            "unknown skill": (dict(skill="Skill Z"), None, "not in the report engine's tips.csv"),
+            "trailing space": (dict(skill="Skill A "), None, "not in the report engine's tips.csv"),
             "bad answer": (dict(answer="E"), None, "not in ['A', 'B', 'C', 'D']"),
             "missing question": ({}, 17, "has questions 1-16, 18-35"),
             "unknown section": (dict(section="Maths"), None, "not one of the sheet's sections"),
@@ -120,7 +120,7 @@ class ImportBankTest(unittest.TestCase):
         rows = [r[:8] + ["Skill Z"] + r[9:] for r in bank_rows("Reading Paper 1")]
         code, out = self.run_tool(self.bank(rows, bank_rows("Reading Paper 2")), "--mocks", self.mocks)
         self.assertEqual(code, 1)
-        self.assertEqual(out.count("'Skill Z' not in skills.json"), 1)
+        self.assertEqual(out.count("'Skill Z' not in the report engine's tips.csv"), 1)
         self.assertIn("(35 row(s)", out)
 
     def test_existing_keys_need_force(self):

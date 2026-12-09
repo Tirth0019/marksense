@@ -51,7 +51,10 @@
     <div class="muted small">{{ settings.QUESTIONS_PER_SECTION }} questions per bubbled section, scaled to its marks.</div></dd>
   <dt>Bands</dt><dd>{% for cut, name, _ in settings.BANDS %}{{ name }} {% if cut %}{{ cut }}+{% else %}below {{ settings.BANDS[loop.index0 - 1][0] }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
     <span class="muted">(out of {{ settings.BANDS_OUT_OF }})</span>{% if not settings.BANDS_CONFIRMED %} <span class="tag">To confirm</span>{% endif %}</dd>
-  <dt>Skills</dt><dd>A skill is called a weakness only with {{ settings.SKILL_MIN_QUESTIONS }}+ questions in a mock and under {{ settings.SKILL_WEAK_PCT }}% right (a strength at {{ settings.SKILL_STRONG_PCT }}%+); recurring when weak in {{ settings.RECURRING_MIN_MOCKS }}+ mocks.</dd>
+  <dt>Skills</dt><dd>Strong {{ rules.STRONG_FROM }}%+ · Developing {{ rules.DEVELOPING_FROM }}–{{ rules.STRONG_FROM - 1 }}% · Needs focus under {{ rules.DEVELOPING_FROM }}%,
+    judged only with {{ rules.MIN_Q }}+ questions in a mock; recurring when Needs focus in {{ settings.RECURRING_MIN_MOCKS }}+ mocks.</dd>
+  <dt>Parent report</dt><dd>The centre's report (3 pages), built for the whole mock once every sheet is checked and has its Writing mark.
+    <div class="muted small">School cut-offs: {{ "shown" if settings.SHOW_CUTOFFS else "hidden (SHOW_CUTOFFS is off)" }}. Correction sheets are for staff only: in the ZIP, never emailed.</div></dd>
   <dt>Options</dt><dd>{{ settings.OPTIONS|join(", ") }}</dd>
   <dt>Email server</dt><dd>{{ settings.SMTP_HOST or "Not set" }}:{{ settings.SMTP_PORT }}
     <span class="status {{ 'approved' if mail_ok else 'retake-photo' }}" style="margin-left:.5rem"><span class="dot"></span>{{ "Login configured" if mail_ok else "Login not configured" }}</span></dd>

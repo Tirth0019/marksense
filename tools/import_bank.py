@@ -95,7 +95,7 @@ def load_bank(paths: list[str], errs: list[str]) -> dict[str, dict]:
             item.update({m: r[m].strip() for m in META if r.get(m, "").strip()})
             p["items"][q] = item
     for skill, rows in unknown.items():
-        errs.append(f"skill {skill!r} not in skills.json ({len(rows)} row(s), first: {rows[0]})")
+        errs.append(f"skill {skill!r} not in the report engine's tips.csv ({len(rows)} row(s), first: {rows[0]})")
     for paper, p in papers.items():
         nums = sorted(p["items"])
         if nums != list(range(1, settings.QUESTIONS_PER_SECTION + 1)):
