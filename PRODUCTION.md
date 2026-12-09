@@ -50,13 +50,20 @@ Checked 2026-12-09: Reading (10 papers), QR (Papers 1–9) and AR (Paper 1) impo
       On the server: copy the bank CSVs to `/tmp`, then
       `sudo -u marksense venv/bin/python tools/import_bank.py --mocks mocks.csv /tmp/question_bank_*.csv`
       (add `--force` to replace an existing mock), then delete the copies in `/tmp`.
-- [ ] `skills.json` holds her 20 skills (8 Reading, 7 QR, 5 AR). The tips are marked `DRAFT:`; send them for
-      her approval (C5). Parents never see the `DRAFT:` prefix, but `go_live_check.py` fails until it is removed.
+- [x] Parent report = her generator (v0.5.0), in `report_engine/`. Her `config/tips.csv` is the skill list and the
+      tips (20 skills); `skills.json` and my DRAFT tips are retired. Her WhatsApp answers override her zip:
+      3 bands, Writing required, cut-offs hidden (`SHOW_CUTOFFS`, off), her skill levels in `rules.py`.
+- [ ] **Her banks on the server**: copy `question_bank_READING.csv`, `_QR.csv` and `_AR.csv` into
+      `/opt/marksense/report_engine/banks/` (`chown marksense`). Not in git. `go_live_check.py` checks
+      every mock's key against them question by question; a build refuses a mismatch. When a bank changes,
+      re-import the keys **and** copy the bank.
 - [x] Scoring confirmed (`SCORING_CONFIRMED = True`). The split is settings only: `SECTIONS[*]["marks"]`, `WRITING`.
-- [ ] Sample for sign-off: `python tools/sample_report.py --mocks mocks.csv BANK.csv ...` writes a report and
-      correction sheet for a fictional student to `samples/` (not in git: they contain real answers).
-- [ ] `students.csv`: 6-digit unique IDs, valid parent emails, batch = "Year 4" / "Year 5" or her batch names.
-- [ ] Edit `settings.BANDS` once she replies, then set `BANDS_CONFIRMED = True`.
+- [ ] Sample for sign-off: `python tools/sample_report.py` runs her 6 sample students through the real
+      pipeline (exporter → her engine) and writes their reports + correction sheets to `samples/`
+      (not in git: they contain real answers). It also checks the exporter reproduces her sample CSV exactly.
+- [ ] `students.csv`: 6-digit unique IDs, valid parent emails, **Year** = "Year 4" or "Year 5" (required:
+      printed on the report). Import CSVs need a `year` column (4, 5, Y5 or Year 5).
+- [x] Bands confirmed. `settings.BANDS` and `report_engine/config/score_bands.csv` must agree (a test checks).
 
 ## 3. Server (Day 2, about 3 hours)
 
@@ -91,7 +98,7 @@ Then:
 - [ ] One line per extra tutor: `caddy hash-password`, add `name <hash>` under `basic_auth`, then
       `sudo -u caddy caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`.
       Validate **as the caddy user**: run as root it creates a root-owned log file and the reload fails.
-- [ ] Copy `students.csv`, `answer_keys/` and `skills.json` to `/opt/marksense`, then
+- [ ] Copy `students.csv` and `answer_keys/` to `/opt/marksense` (banks: see §2), then
       `chown -R marksense:marksense /opt/marksense`.
 - [ ] Turn on **DigitalOcean Backups** for the droplet (Droplet → Backups → Enable) as a second copy. Only you can do this in the panel.
 
@@ -132,8 +139,10 @@ Nothing is ever sent automatically.
 1. On **Scan**, open each sheet (**Fix** for Needs review, **Check** for Uploaded). The page shows the
    photo and **every** answer; blank, multiple and unclear ones are highlighted. Compare, correct,
    enter the Writing mark if you have it, and press **Save and mark verified**.
-2. On **Reports**, enter any missing **Writing** marks (a report can't be approved without one),
-   preview the report, correction sheet and email, then **Approve**. **Approve all** approves only
+2. On **Reports**, enter any missing **Writing** marks. The parent reports are built **for the whole mock at
+   once**, when every sheet is checked and has its Writing mark (a card on Reports says what is still missing;
+   about a second per student). Any later change marks them out of date and they rebuild by themselves.
+   Preview the report, correction sheet and email, then **Approve**. **Approve all** approves only
    Verified reports that have a Writing mark. Changing answers after approval sends the sheet back to
    Uploaded; changing the Writing mark sends it back to Verified.
 3. Send one approved report to yourself first. **Download all (ZIP)** gives every report and
@@ -189,7 +198,7 @@ A typo in the value means `readonly`, never `active` and never a lock-out.
 | Site down | `systemctl status marksense caddy`, then `journalctl -u marksense -n 100` |
 | Many "Retake photo" | Usually lighting or a corner out of view. Show tutors the photo guide again |
 | A parent disputes a mark | Open the result: photo, flattened sheet, fill %, any tutor override and who made it (`audit.log`). Correct the answer, then **Resend** |
-| Wrong answer in a key after reports went out | Fix the key, run `validate_keys.py`. Scores recompute; resend the affected reports with a short note. Earlier sent PDFs stay under `data/reports/<test>/sent/` |
+| Wrong answer in a key after reports went out | Fix the bank, re-import the key (`--force`) **and** copy the bank to `report_engine/banks/`, run `go_live_check.py`. Reports rebuild; resend the affected ones with a short note. Earlier sent PDFs stay under `data/reports/<test>/sent/` |
 | Emails in spam | She marks the first one "not spam" and adds the address to contacts; ask parents to do the same |
 | Email login fails | Create a new SMTP key in Brevo, update `SMTP_PASSWORD` in `/etc/marksense.env`, then restart |
 

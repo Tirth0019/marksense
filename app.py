@@ -31,9 +31,10 @@ import mailer
 import make_sheet
 import marking
 import omr_reader
-import report
+import parent_reports
 import settings
 import storage
+from report_engine import rules
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("marksense")
@@ -104,7 +105,7 @@ def static_url(name: str) -> str:
     return f"/static/{name}?v={v}"
 
 
-templates.env.globals.update(settings=settings, static_url=static_url)
+templates.env.globals.update(settings=settings, static_url=static_url, rules=rules)
 
 
 @app.middleware("http")
@@ -324,6 +325,7 @@ async def review_save(request: Request, test_id: str, upload_id: str):
     storage.save_result(r)
     audit(request, "verify" if verify else "review", test=test_id, upload=upload_id,
           student=r.get("student_id"), overrides=r["overrides"], status=r["status"])
+    parent_reports.kick(test_id)   # builds only once every sheet of the mock is checked
     if w_err:
         return back(f"/review/{test_id}/{upload_id}?error=" + w_err.replace(" ", "+"))
     if verify and r["status"] != "Verified":
@@ -343,6 +345,7 @@ async def result_writing(request: Request, test_id: str, upload_id: str):
         raise HTTPException(400, err)
     if _set_writing(r, val, request):
         storage.save_result(r)
+        parent_reports.kick(test_id)
     return back(f"/reports?test={test_id}")
 
 
@@ -383,7 +386,7 @@ def _clean_student(form, students: dict, student_id: str | None) -> tuple[dict, 
     s = {"student_id": student_id or text("student_id", 40), "name": text("name", 80),
          "parent_email": text("parent_email", 120).lower(), "batch": text("batch", 40),
          "parent_email_2": text("parent_email_2", 120).lower(),
-         "opt_out": "yes" if form.get("opt_out") else ""}
+         "opt_out": "yes" if form.get("opt_out") else "", "year": _year(form.get("year"))}
     errors = {}
     if not student_id:
         if not re.fullmatch(r"\d{6}", s["student_id"]):
@@ -392,6 +395,8 @@ def _clean_student(form, students: dict, student_id: str | None) -> tuple[dict, 
             errors["student_id"] = f"{s['student_id']} already belongs to {students[s['student_id']]['name']}."
     if not s["name"]:
         errors["name"] = "Enter the student's name."
+    if not s["year"]:
+        errors["year"] = f"Choose {' or '.join(settings.YEAR_LEVELS)}: it is printed on the report."
     if not EMAIL_RE.match(s["parent_email"]):
         errors["parent_email"] = "Enter one valid email address, e.g. parent@gmail.com."
     if s["parent_email_2"] and not EMAIL_RE.match(s["parent_email_2"]):
@@ -402,6 +407,13 @@ def _clean_student(form, students: dict, student_id: str | None) -> tuple[dict, 
         if s[f][:1] in ("=", "+", "-", "@"):
             errors[f] = "Can't start with = + - or @."
     return s, errors
+
+
+def _year(raw) -> str:
+    """"Year 5", "year5", "Y5" or "5" -> "Year 5". Anything else -> "" (an error)."""
+    digits = "".join(c for c in (raw or "") if c.isdigit())
+    year = f"Year {int(digits)}" if digits else ""
+    return year if year in settings.YEAR_LEVELS else ""
 
 
 def _batches(students: dict) -> list[str]:
@@ -473,7 +485,7 @@ def student_delete(request: Request, student_id: str):
     return back(f"/students?removed={student_id}")
 
 
-IMPORT_COLUMNS = ["student_id", "name", "parent_email", "parent_email_2", "batch", "opt_out"]
+IMPORT_COLUMNS = ["student_id", "name", "year", "parent_email", "parent_email_2", "batch", "opt_out"]
 
 
 @app.get("/students/import", response_class=HTMLResponse)
@@ -494,8 +506,8 @@ def student_import(request: Request, file: UploadFile = File(...)):
         errors = ["File is larger than 2 MB."]
     rows = list(csv.DictReader(io.StringIO(text))) if not errors else []
     header = [h.strip().lower() for h in (rows[0].keys() if rows else [])]
-    if not errors and not {"name", "parent_email"} <= set(header):
-        errors = ["The first row must be the column names, including name and parent_email."]
+    if not errors and not {"name", "year", "parent_email"} <= set(header):
+        errors = ["The first row must be the column names, including name, year and parent_email."]
     added = updated = 0
     with storage.students_lock:
         students = storage.load_students()
@@ -565,22 +577,59 @@ def reports(request: Request, test: str | None = None):
     n = {st: sum(r["status"] == st for r in rows) for st in PREVIEWABLE}
     n["approvable"] = sum(r["status"] == "Verified" and not marking.needs_writing(r) for r in rows)
     n["to_verify"] = sum(r["status"] in ("Needs review", "Uploaded") for r in results)
-    return render(request, "reports.html", keys=keys, test=test, rows=rows, n=n,
+    build = parent_reports.kick(test) if test in keys else None
+    return render(request, "reports.html", keys=keys, test=test, rows=rows, n=n, build=build,
                   students=storage.load_students(), mail_ok=settings.mail_configured())
 
 
+UNAVAILABLE_STATUS = {"waiting": 409, "building": 503, "failed": 500}
+
+
 def _report_pdf(r: dict) -> Path:
-    out = settings.REPORT_DIR / r["test_id"] / f"{r['student_id']}.pdf"
-    return report.build_report(r, out)
+    """The student's parent report from the last build of the whole mock (never a stale one)."""
+    if marking.needs_writing(r):
+        raise HTTPException(409, "Enter the Writing mark first: a report is never built without it.")
+    try:
+        return parent_reports.current_pdf(r["test_id"], r["student_id"])
+    except parent_reports.Unavailable as e:
+        raise HTTPException(UNAVAILABLE_STATUS[e.state], e.message)
+
+
+@app.post("/reports/{test_id}/build")
+def report_build(request: Request, test_id: str):
+    """Rebuild every report of the mock now (also retries a failed build)."""
+    if test_id not in storage.load_keys():
+        raise HTTPException(404)
+    st = parent_reports.kick(test_id, force=True)
+    audit(request, "build-reports", test=test_id, state=st["state"])
+    return back(f"/reports?test={test_id}")
+
+
+@app.get("/reports/{test_id}/responses.csv")
+def report_responses(test_id: str):
+    """The exporter's output in her responses format (what the report engine was given)."""
+    try:
+        rows = parent_reports.export_rows(test_id)
+    except parent_reports.NotReady as e:
+        raise HTTPException(409, " ".join(e.problems))
+    return Response(parent_reports.to_csv(rows), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{test_id}-responses.csv"',
+                             "Cache-Control": "no-store"})
 
 
 @app.get("/reports/{test_id}/{upload_id}/pdf")
-def report_preview(test_id: str, upload_id: str):
+def report_preview(request: Request, test_id: str, upload_id: str):
     r = storage.load_result(test_id, upload_id)
     if r["status"] not in PREVIEWABLE:
         raise HTTPException(400, "Resolve the review first")
-    return FileResponse(_report_pdf(r), media_type="application/pdf",
-                        headers={"Cache-Control": "no-store"})
+    try:
+        pdf = _report_pdf(r)
+    except HTTPException as e:
+        if e.status_code != 503:
+            raise
+        # still building: a page that reloads itself until the PDF is there
+        return render_status(request, "building.html", 503, message=e.detail)
+    return FileResponse(pdf, media_type="application/pdf", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/reports/{test_id}/{upload_id}/email", response_class=HTMLResponse)
@@ -614,9 +663,14 @@ def _safe_name(text: str) -> str:
 
 @app.get("/reports/{test_id}/download.zip")
 def report_zip(request: Request, test_id: str):
-    """Every checked report + correction sheet for one mock, in one download."""
+    """Every report + correction sheet for one mock, in one download (correction sheets are for
+    staff: they go in the ZIP, never in parent emails)."""
     key = storage.load_key(test_id)
     students = storage.load_students()
+    try:
+        built = parent_reports.ready_dir(test_id)   # the whole mock, built and up to date
+    except parent_reports.Unavailable as e:
+        raise HTTPException(UNAVAILABLE_STATUS[e.state], e.message)
     buf = io.BytesIO()
     n = 0
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -624,7 +678,7 @@ def report_zip(request: Request, test_id: str):
             if r["status"] not in PREVIEWABLE:
                 continue
             who = _safe_name(f"{students.get(r['student_id'], {}).get('name', 'Unknown')} ({r['student_id']})")
-            z.write(_report_pdf(r), f"{who} - {key['title']} report.pdf")
+            z.write(built / f"{r['student_id']}.pdf", f"{who} - {key['title']} report.pdf")
             z.write(_corrections_pdf(r), f"{who} - {key['title']} corrections.pdf")
             n += 1
     if not n:
@@ -674,13 +728,14 @@ def _send(r: dict, students: dict, request: Request | None) -> None:
     """Send one report and keep an exact copy of what the parent received."""
     s = students[r["student_id"]]
     key = storage.load_key(r["test_id"])
-    pdf = _report_pdf(r)
+    pdf = _report_pdf(r)      # raises if the report isn't built and up to date
     sent_copy = settings.REPORT_DIR / r["test_id"] / "sent" / \
         f"{r['student_id']}-{time.strftime('%Y%m%d-%H%M%S')}.pdf"
     sent_copy.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(pdf, sent_copy)
     r["sent_to"] = mailer.send_report(storage.parent_emails(s), s["name"], key["title"], sent_copy,
-                                      storage.next_mock(r["test_id"]))
+                                      storage.next_mock(r["test_id"]),
+                                      filename=f"{_safe_name(s['name'])} - {key['title']} report.pdf")
     r["sent_at"], r["status"], r["send_error"] = storage.now_iso(), "Sent", None
     r["sent_pdf"] = str(sent_copy.relative_to(settings.DATA_DIR))
     r["sent_score"] = marking.score(r, key)["total"]
@@ -728,6 +783,9 @@ def _send_all_job(test_id: str, user: str) -> None:
 def report_send_all(request: Request, test_id: str, tasks: BackgroundTasks):
     if not settings.mail_configured():
         raise HTTPException(503, "Email not set up")
+    st = parent_reports.kick(test_id)
+    if st["state"] != "ready":
+        raise HTTPException(409, "The reports for this mock are not built and up to date yet (see the Reports page).")
     audit(request, "send-all", test=test_id)
     tasks.add_task(_send_all_job, test_id, request.headers.get("x-remote-user", "local"))
     return back(f"/reports?test={test_id}&sending=1")

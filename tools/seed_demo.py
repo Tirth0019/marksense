@@ -15,7 +15,7 @@ import storage
 
 
 def main() -> None:
-    skills = list(storage.load_skills())  # the real skill list; demo never writes skills.json
+    skills = list(storage.load_skills())  # the real skill list (tips.csv); demo never writes it
     units = ["The Last Lantern", "River Days", "Letters Home", "The Glass Bridge", "Weather Watch"]
     for n in range(1, 11):
         rnd = random.Random(n)
@@ -28,9 +28,9 @@ def main() -> None:
         (settings.KEYS_DIR / f"mock_test_{n}.json").write_text(json.dumps(key, indent=1))
 
     storage.save_students({
-        "100001": {"student_id": "100001", "name": "Aarav Demo-Longname Sharma", "parent_email": "parent1@example.com", "parent_email_2": "parent1b@example.com", "batch": "Sat AM", "opt_out": ""},
-        "100002": {"student_id": "100002", "name": "Mia Demo", "parent_email": "parent2@example.com", "batch": "Sat AM", "opt_out": ""},
-        "100003": {"student_id": "100003", "name": "Opted Out", "parent_email": "parent3@example.com", "batch": "Sun PM", "opt_out": "yes"},
+        "100001": {"student_id": "100001", "name": "Aarav Demo-Longname Sharma", "parent_email": "parent1@example.com", "parent_email_2": "parent1b@example.com", "batch": "Sat AM", "opt_out": "", "year": "Year 5"},
+        "100002": {"student_id": "100002", "name": "Mia Demo", "parent_email": "parent2@example.com", "batch": "Sat AM", "opt_out": "", "year": "Year 5"},
+        "100003": {"student_id": "100003", "name": "Opted Out", "parent_email": "parent3@example.com", "batch": "Sun PM", "opt_out": "yes", "year": "Year 4"},
     })
 
     rnd = random.Random(42)

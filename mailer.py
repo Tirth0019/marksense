@@ -46,7 +46,7 @@ def text_body(student_name: str, test_title: str, next_mock: dict | None) -> str
     first = _first_name(student_name)
     lines = ["Dear parent,", "",
              f"{first}'s report for {test_title} is attached. It shows the score for each "
-             f"section, how it compares with earlier mocks, and the skills to work on next.", ""]
+             f"section, how each skill went, and the skills to work on before the next mock.", ""]
     when = _nice_date((next_mock or {}).get("date"))
     if when:
         lines += [f"The next mock is on {when}.", ""]
@@ -68,8 +68,8 @@ def html_body(student_name: str, test_title: str, next_mock: dict | None, logo_s
     p = 'style="margin:0 0 16px;font-size:15px;line-height:1.55;color:#27272a"'
     blocks = [f'<p {p}>Dear parent,</p>',
               f'<p {p}><strong>{first}</strong>\'s report for <strong>{e(test_title)}</strong> is attached. '
-              f'It shows the score for each section, how it compares with earlier mocks, '
-              f'and the skills to work on next.</p>']
+              f'It shows the score for each section, how each skill went, '
+              f'and the skills to work on before the next mock.</p>']
     if when or settings.OFFER_TEXT or settings.ENROL_URL:
         inner = ""
         if when:
@@ -101,7 +101,7 @@ def html_body(student_name: str, test_title: str, next_mock: dict | None, logo_s
 
 
 def build_message(to_addrs: list[str], student_name: str, test_title: str, pdf: Path,
-                  next_mock: dict | None = None) -> tuple[EmailMessage, list[str]]:
+                  next_mock: dict | None = None, filename: str | None = None) -> tuple[EmailMessage, list[str]]:
     """The full email, and the addresses it will really go to (test mode redirects)."""
     redirect = settings.redirect_address()
     if redirect == "":
@@ -124,18 +124,18 @@ def build_message(to_addrs: list[str], student_name: str, test_title: str, pdf: 
         msg.get_payload()[1].add_related(settings.LOGO_FILE.read_bytes(), "image", "jpeg",
                                          cid=cid, filename="logo.jpg")
     msg.add_attachment(pdf.read_bytes(), maintype="application", subtype="pdf",
-                       filename=pdf.name)
+                       filename=filename or pdf.name)
     return msg, actual_to
 
 
 def send_report(to_addrs: list[str], student_name: str, test_title: str, pdf: Path,
-                next_mock: dict | None = None) -> str:
+                next_mock: dict | None = None, filename: str | None = None) -> str:
     """Send one report to every parent address. Returns where it actually went."""
     if not settings.mail_configured():
         raise MailNotConfigured("SMTP_USERNAME / SMTP_PASSWORD / MAIL_FROM not set")
     if not to_addrs:
         raise ValueError("student has no parent email")
-    msg, actual_to = build_message(to_addrs, student_name, test_title, pdf, next_mock)
+    msg, actual_to = build_message(to_addrs, student_name, test_title, pdf, next_mock, filename)
 
     # create_default_context(): verify the relay's certificate (smtplib does not by default)
     tls = ssl.create_default_context()

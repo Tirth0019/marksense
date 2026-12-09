@@ -1,2 +1,2 @@
-student_id,name,parent_email,batch,opt_out
-123456,Example Student,parent@example.com,Sat AM,
+student_id,name,year,parent_email,batch,opt_out
+123456,Example Student,Year 5,parent@example.com,Sat AM,

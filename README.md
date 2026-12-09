@@ -25,10 +25,12 @@ make_sheet.py     draws omr_sheet.pdf (and pre-filled test sheets)
 image_io.py       HEIC → JPEG, EXIF rotation, resize
 omr_reader.py     find corners → warp → fill ratios → answer / blank / FLAGGED
 marking.py        scores, skill gaps, progress across mocks
-report.py         parent PDF
+parent_reports.py exporter (checked sheets -> her responses format) + whole-mock report builds
+report_engine/    the centre's own report generator (3-page parent PDF), her config/ CSVs and logo;
+                  banks/ holds her question banks (copied by hand, never in git); see its README_DEVELOPER.md
+corrections.py    correction sheet PDF (staff only: in the ZIP, never emailed)
 mailer.py         Gmail sending, test-mode redirect, unsubscribe header
 storage.py        students.csv, answer_keys/*.json, data/results/*.json
-skills.json       master skill list → practice tip
 templates/ static/
 tests/            unittest suite (stdlib only): reader, scoring, routes, approval flow, email
 tools/            csv_to_keys, validate_keys, make_patterns, compare_to_pattern,
@@ -45,12 +47,20 @@ cp students.example.csv students.csv
 python3 make_sheet.py                 # -> omr_sheet.pdf
 python3 tools/seed_demo.py            # LOCAL ONLY: 10 demo mocks + students
 uvicorn app:app --port 8000              # restart after code changes (--reload is flaky on Windows)
-python -m unittest discover -s tests -t tests            # 86 tests, never touches real data
+python -m unittest discover -s tests -t tests            # 111 tests, never touches real data
 ```
 
 Report flow: **Needs review / Uploaded → Verified (a person checked every answer) → Approved
 (needs the Writing mark) → Sent**. Only Approved reports are emailed, and only when someone presses
 Send or Email approved. Preview the email itself at `/reports/<test>/<upload>/email`.
+
+Parent report: the centre's generator in `report_engine/`. `parent_reports.py` exports a mock's checked
+sheets in her `responses_TEMPLATE.csv` format (also downloadable as Responses CSV) and builds **every report
+of the mock together**, once every sheet is checked and has its Writing mark, so class averages match on
+every report. It runs in a background thread (about 1 s a student). A fingerprint of every input
+(answers, Writing marks, names, years, engine, config, banks) is stored with the build: a report whose
+inputs changed is never previewed, zipped or sent until it is rebuilt. Her bank is checked question by
+question against the imported answer key before a build. School cut-offs are off (`SHOW_CUTOFFS`).
 
 Scoring: each section's marks and the hand-entered Writing mark come from `settings.py`
 (`SECTIONS[*]["marks"]`, `WRITING`), so the 400 split is a settings change. Answer keys come from her
@@ -72,7 +82,7 @@ presses **Start emailing parents** on Settings (typed confirmation, audited, rev
 | 1.3 branding | `settings.py` (CENTRE_*, BRAND_COLOUR, SECTIONS labels), `static/logo.png` |
 | 1.4 sheet | `layout.py`, `make_sheet.py` |
 | 1.5 keys | `tools/csv_to_keys.py keys.csv tests.csv`, `tools/validate_keys.py` |
-| 1.6 tips | `skills.json` |
+| 1.6 tips | `report_engine/config/tips.csv` (also the master skill list) |
 | 1.7 students | `students.csv` (`opt_out` column) |
 | 1.8 patterns | `tools/make_patterns.py 5` |
 | 2.1–2.3 server | `deploy/server_setup.sh`, `deploy/marksense.service` |
@@ -82,7 +92,7 @@ presses **Start emailing parents** on Settings (typed confirmation, audited, rev
 | 2.7 email | `mailer.py`, "Email all ready" skips `opt_out` |
 | 3.1 gate | `tools/compare_to_pattern.py mock_test_1` (must print PASS) |
 | 3.3 tuning | `FILL_BLANK`, `FILL_MARKED`, `MIN_GAP` in `settings.py` |
-| 3.4 progress | `marking.progress()`, `report.py`, `templates/student.html` |
+| 3.4 progress | `marking.progress()`, `templates/student.html` (her report's progress page: backlog, from Mock 2) |
 | 4.1 scope trim | `SHOW_TESTS_TAB = False` |
 
 ## Test the reader without a printer
@@ -100,4 +110,6 @@ Read **PRODUCTION.md**: server setup, mock-day process, go-live gate, incident p
 Confirmed with the client: 3 × 35 questions, options A–D, sender admin@strivetothrive.com.au.
 Bands from the client: Excellent 235+, Good 210–234, Developing below 210 (`BANDS_OUT_OF = 400`).
 Scoring confirmed: RC, QR, AR each correct ÷ 35 × 100, Writing out of 100 by hand, total 400.
-Still open: her approval of the DRAFT skill tips (parents never see the prefix).
+Her report engine (v0.5.0) with her WhatsApp answers: 3 bands, Writing required, cut-offs hidden,
+skill levels Strong 70%+ / Developing 45–69% / Needs focus under 45% (min 3 questions, `report_engine/rules.py`).
+Backlog: progress across mocks on the report (her "from the 2nd mock" metrics), needed from Mock 2.

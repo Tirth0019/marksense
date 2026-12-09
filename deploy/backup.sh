@@ -5,7 +5,7 @@ set -euo pipefail
 cd /opt/marksense
 # only what exists: a new server has no students.csv until the first student is added
 items=()
-for p in data students.csv answer_keys skills.json static/logo.jpg; do [ -e "$p" ] && items+=("$p"); done
+for p in data students.csv answer_keys report_engine/config report_engine/banks static/logo.jpg; do [ -e "$p" ] && items+=("$p"); done
 mkdir -p /backups
 tar czf "/backups/marksense-$(date +%F).tar.gz" "${items[@]}"
 find /backups -name 'marksense-*.tar.gz' -mtime +14 -delete

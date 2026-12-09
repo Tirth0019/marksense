@@ -18,7 +18,12 @@ REPORT_DIR = DATA_DIR / "reports"        # generated PDFs
 DEBUG_DIR = DATA_DIR / "debug"           # warped sheets with overlays
 KEYS_DIR = BASE_DIR / "answer_keys"      # mock_test_N.json
 STUDENTS_CSV = BASE_DIR / "students.csv"
-SKILLS_FILE = BASE_DIR / "skills.json"   # master skill list + practice tips
+# The parent report engine (the client's generator, report_engine/). Her question banks are copied
+# into ENGINE_BANKS_DIR by hand (they hold the answers, never in git); config/ holds her CSVs.
+ENGINE_DIR = BASE_DIR / "report_engine"
+ENGINE_BANKS_DIR = ENGINE_DIR / "banks"
+ENGINE_CONFIG_DIR = ENGINE_DIR / "config"
+TIPS_FILE = ENGINE_CONFIG_DIR / "tips.csv"   # her master skill list + one practice tip per skill
 
 for _d in (UPLOAD_DIR, RESULT_DIR, REPORT_DIR, DEBUG_DIR, KEYS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
@@ -66,6 +71,7 @@ def max_total() -> float:
 
 # --- Overall rating bands (her 3 bands, CONFIRMED 2026-12-09) ---------------
 # Excellent 235+, Good 210-234, Developing below 210, on the total out of 400.
+# The parent report reads report_engine/config/score_bands.csv; a test keeps the two identical.
 BANDS_CONFIRMED = True
 BANDS_OUT_OF = 400
 BANDS = [  # (minimum total, label, pill colour)
@@ -85,10 +91,16 @@ def band_for(total: float, out_of: float | None = None) -> tuple[str, str]:
 
 
 # --- Skill analysis ----------------------------------------------------------
-SKILL_MIN_QUESTIONS = 3   # fewer questions than this in one mock: never called a strength/weakness
-SKILL_STRONG_PCT = 75     # at or above: a strength (when there are enough questions)
-SKILL_WEAK_PCT = 60       # below: a weakness. In between is neither, so 74% is never "weak"
-RECURRING_MIN_MOCKS = 2   # weak in at least this many mocks = a recurring weakness
+# The skill levels (Strong 70%+, Developing 45-69%, Needs focus under 45%, judged only with 3+
+# questions) have ONE home: report_engine/rules.py, shared by the parent report and the web pages.
+RECURRING_MIN_MOCKS = 2   # "Needs focus" in at least this many mocks = a recurring weakness
+
+# --- Parent report -------------------------------------------------------------
+# School cut-offs on the report (chart, "marks to the next tier", tier in the goal box). Off: her
+# cut-off values are only examples. Turn on with SHOW_CUTOFFS=on in /etc/marksense.env once the
+# centre has set real ones in report_engine/config/school_cutoffs.csv.
+SHOW_CUTOFFS = os.environ.get("SHOW_CUTOFFS", "").strip().lower() in ("1", "on", "true", "yes")
+YEAR_LEVELS = ["Year 4", "Year 5"]   # printed on the report; both years sit the same papers
 
 
 # --- Reader thresholds (tuned on Day 3) --------------------------------------

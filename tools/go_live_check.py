@@ -34,10 +34,32 @@ check("bands confirmed by client", settings.BANDS_CONFIRMED,
       "get her thresholds, update settings.BANDS, set BANDS_CONFIRMED = True")
 check("logo present", settings.LOGO_FILE.exists(), f"add {settings.LOGO_FILE}")
 skills = storage.load_skills()
-check("every skill has a tip", all(v.strip() for v in skills.values()), "fill skills.json")
-drafts = [k for k, v in skills.items() if v.strip().upper().startswith("DRAFT")]
-check("practice tips approved by client", not drafts,
-      f"{len(drafts)} tip(s) still marked DRAFT in skills.json - get her wording, remove 'DRAFT:'")
+check("every skill has a tip (report_engine/config/tips.csv)", skills and all(v.strip() for v in skills.values()),
+      "fill tips.csv: one row per section + skill")
+
+
+def _engine_matches(test_id):
+    """The report engine's bank (report) says what the imported key (screen, corrections) says."""
+    import parent_reports
+    key = storage.load_key(test_id)
+    if parent_reports._mock_row(key) is None:
+        return f"{key['title']} missing from report_engine/config/mocks.csv"
+    try:
+        from report_engine import generate_report as eng
+        inp = eng.load_inputs(key["title"], [], str(settings.ENGINE_BANKS_DIR), str(settings.ENGINE_CONFIG_DIR))
+        parent_reports._check_bank(inp, key)
+    except FileNotFoundError as e:
+        return f"bank file missing: {e.filename}"
+    except (ValueError, parent_reports.NotReady) as e:
+        return str(e)
+    return None
+
+
+engine_errs = [e for e in (_engine_matches(t) for t in storage.load_keys()) if e]
+check("report engine banks match every answer key", not engine_errs,
+      "; ".join(engine_errs[:3]) + " - copy question_bank_*.csv into report_engine/banks/")
+check("school cut-offs hidden (example values)", not settings.SHOW_CUTOFFS,
+      "SHOW_CUTOFFS is on: only once the centre has set real cut-offs in school_cutoffs.csv", warn_only=True)
 
 # Students
 students = storage.load_students()
@@ -47,6 +69,8 @@ check("student IDs are 6 digits", not bad_ids, f"fix: {bad_ids[:5]}")
 bad_mail = [s["student_id"] for s in students.values() if not EMAIL.match(s.get("parent_email", ""))
             or (s.get("parent_email_2") and not EMAIL.match(s["parent_email_2"]))]
 check("parent emails look valid", not bad_mail, f"fix: {bad_mail[:5]}")
+no_year = [s["student_id"] for s in students.values() if s.get("year") not in settings.YEAR_LEVELS]
+check("every student has a Year (printed on the report)", not no_year, f"set Year for: {no_year[:5]}")
 demo = [s for s in students if s.startswith("1000")] + \
        [r["upload_id"] for r in storage.list_results() if r["upload_id"].startswith("demo")]
 check("no demo data", not demo, "remove demo students/results (seed_demo.py output)")

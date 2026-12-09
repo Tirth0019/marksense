@@ -366,3 +366,12 @@ svg.chart .xlab { text-anchor: middle; }
 .golive h2 { margin: 0 0 .25rem; font-size: 1rem; }
 .golive-form { display: grid; gap: .6rem; max-width: 30rem; }
 .golive-form input[name=confirm] { text-transform: uppercase; letter-spacing: .04em; }
+
+/* Reports page: parent report build status */
+.card.build { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between;
+  padding: .75rem 1rem; margin-bottom: 1rem; font-size: .8125rem; border-left: 3px solid var(--border); }
+.card.build ul { margin: .35rem 0 0; padding-left: 1.1rem; }
+.card.build.ready { border-left-color: #16a34a; }
+.card.build.building, .card.build.stale { border-left-color: #2563eb; }
+.card.build.waiting { border-left-color: #d97706; }
+.card.build.failed { border-left-color: #dc2626; }

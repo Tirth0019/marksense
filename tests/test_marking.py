@@ -6,6 +6,7 @@ import support
 
 import marking
 import settings
+from report_engine import rules
 import storage
 
 N = settings.QUESTIONS_PER_SECTION
@@ -90,10 +91,23 @@ class SkillRuleTest(unittest.TestCase):
         self.assertEqual(marking.fmt_acc(0, 0), "0 of 0 (0%)")
 
     def test_fewer_than_min_questions_is_never_a_weakness(self):
-        few = marking._skill_row("Rare", 0, settings.SKILL_MIN_QUESTIONS - 1)
+        few = marking._skill_row("Rare", 0, rules.MIN_Q - 1)
         self.assertFalse(few["weak"] or few["strong"] or few["enough"])
-        enough = marking._skill_row("Common", 0, settings.SKILL_MIN_QUESTIONS)
+        self.assertEqual(few["level"], "Few questions")
+        enough = marking._skill_row("Common", 0, rules.MIN_Q)
         self.assertTrue(enough["weak"])
+
+    def test_levels_match_the_report_engine(self):
+        """One source of truth: Strong 70%+, Developing 45-69%, Needs focus under 45% (rules.py)."""
+        self.assertFalse(hasattr(settings, "SKILL_WEAK_PCT") or hasattr(settings, "SKILL_STRONG_PCT"))
+        cases = {(7, 10): "Strong", (9, 13): "Developing", (6, 13): "Developing", (5, 11): "Developing", (4, 9): "Needs focus",
+                 (5, 12): "Needs focus", (2, 2): "Few questions"}
+        for (right, n), level in cases.items():
+            with self.subTest(f"{right}/{n}"):
+                self.assertEqual(marking._skill_row("S", right, n)["level"], level)
+        # 9/13 = 69.2%: shown as 69%, Developing; never "Strong" because it rounds near 70
+        self.assertEqual(marking._skill_row("S", 16, 23)["pct"], 70)            # 69.57% shows as 70%...
+        self.assertEqual(marking._skill_row("S", 16, 23)["level"], "Developing")  # ...but is judged as on the report
 
 
 class ProgressTest(unittest.TestCase):

@@ -27,7 +27,7 @@ STATUSES = [
     ("Needs review", "The reader wasn't sure about something (an unclear bubble, the student ID, a duplicate). "
                      "Press <b>Fix</b> and sort it out."),
     ("Uploaded", "Read cleanly. A person still has to compare it with the photo: press <b>Check</b>."),
-    ("Verified", "A person checked every answer. Add the Writing mark, then approve."),
+    ("Verified", "A person checked every answer. Add the Writing mark; the report is built when the whole mock is ready."),
     ("Approved", "Report previewed and approved. It goes when you press Send or <b>Email approved</b>."),
     ("Sent", "Emailed to the parents. Changes now need a resend."),
     ("Retake photo", "The photo couldn't be read (corners missing, blurry, dark). Photograph the sheet again."),
@@ -75,10 +75,11 @@ def build_guide(out) -> None:
         ("Check", "Open each sheet (<b>Fix</b> or <b>Check</b>). Compare every answer with the photo, choose an "
                   "answer for each highlighted <b>?</b>, then <b>Save and mark verified</b>."),
         ("Writing mark", "Type the Writing mark (out of 100) on the check page or on <b>Reports</b>. "
-                         "A report can't be approved without it."),
-        ("Approve", "<b>Reports</b> › preview the Report and Corrections › <b>Approve</b>."),
+                         "No report is built without it."),
+        ("Approve", "Once <b>every</b> sheet of the mock is checked and has its Writing mark, <b>Reports</b> "
+                    "builds all the reports together (about a second each, refresh). Preview › <b>Approve</b>."),
         ("Email", "<b>Email approved</b> sends only approved reports, to both parents. "
-                  "Or <b>Download all (ZIP)</b> for every report and correction sheet."),
+                  "Or <b>Download all (ZIP)</b>: every report, plus correction sheets for staff."),
     ]
     rows = [[Paragraph(str(i), NUM), Paragraph(f"<b>{name}</b><br/>{text}", BODY)]
             for i, (name, text) in enumerate(steps, 1)]
@@ -105,7 +106,8 @@ def build_guide(out) -> None:
     story += _bullets([
         "A failed email shows in <b>red</b> on Reports. Press <b>Resend</b> once for that family.",
         "Still failing? On <b>Reports</b>, press <b>Download all (ZIP)</b>. It holds every report and correction "
-        "sheet, named by student. Email each family their report from the centre's normal email account.",
+        "sheet, named by student. Email each family their report (not the correction sheet) from the centre's "
+        "normal email account.",
         "Nothing is lost: results and reports stay on the website, and you can press Send again later.",
     ])
 

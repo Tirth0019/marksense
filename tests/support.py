@@ -28,10 +28,23 @@ import settings  # noqa: E402
 assert "marksense-test-" in str(settings.DATA_DIR), "settings was imported before tests/support.py"
 settings.KEYS_DIR = TMP / "keys"
 settings.STUDENTS_CSV = TMP / "students.csv"
-settings.SKILLS_FILE = TMP / "skills.json"
+settings.ENGINE_BANKS_DIR = TMP / "engine" / "banks"
+settings.ENGINE_CONFIG_DIR = TMP / "engine" / "config"
+settings.TIPS_FILE = settings.ENGINE_CONFIG_DIR / "tips.csv"
 settings.SEND_DELAY_SECONDS = 0
+REAL_ENGINE_CONFIG = ROOT / "report_engine" / "config"
 
+import parent_reports  # noqa: E402
 import storage  # noqa: E402
+
+parent_reports.BACKGROUND = False   # builds run inside the call, so tests see the result
+parent_reports.AUTO = False         # ...and only when a test asks (each build takes ~1 s a student)
+BANK_FILES = {"RC": "question_bank_READING.csv", "QR": "question_bank_QR.csv", "AR": "question_bank_AR.csv"}
+BANK_COLUMNS = ["question_id", "section", "paper", "question", "answer", "unit", "topic", "subtopic",
+                "skill", "difficulty", "steps", "format"]
+PAPER = {"RC": "Reading Paper", "QR": "QR Paper", "AR": "AR Paper"}
+_bank: dict = {}    # code -> {paper: rows}
+_mocks: dict = {}   # title -> mocks.csv row
 
 DATA_DIRS = ("UPLOAD_DIR", "RESULT_DIR", "REPORT_DIR", "DEBUG_DIR")
 
@@ -44,7 +57,53 @@ def reset() -> None:
         getattr(settings, name).mkdir(parents=True, exist_ok=True)
     settings.KEYS_DIR.mkdir(parents=True, exist_ok=True)
     settings.STUDENTS_CSV.unlink(missing_ok=True)
-    settings.SKILLS_FILE.write_text(json.dumps({"Skill A": "Tip A", "Skill B": "Tip B"}))
+    # the report engine: her real centre / band / cut-off config, test tips, banks from make_key()
+    shutil.rmtree(TMP / "engine", ignore_errors=True)
+    settings.ENGINE_BANKS_DIR.mkdir(parents=True)
+    shutil.copytree(REAL_ENGINE_CONFIG, settings.ENGINE_CONFIG_DIR, ignore=shutil.ignore_patterns("tips.csv"))
+    _write_csv(settings.TIPS_FILE, ["section", "skill", "tip"],
+               [{"section": sec["label"], "skill": sk, "tip": f"Tip {sk[-1]}"}
+                for sec in settings.SECTIONS for sk in ("Skill A", "Skill B")])
+    _bank.clear()
+    _mocks.clear()
+    _write_engine()
+
+
+def _write_csv(path: Path, columns: list[str], rows: list[dict]) -> None:
+    import csv
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=columns)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def _write_engine() -> None:
+    for code, name in BANK_FILES.items():
+        _write_csv(settings.ENGINE_BANKS_DIR / name, BANK_COLUMNS,
+                   [r for rows in _bank.get(code, {}).values() for r in rows])
+    _write_csv(settings.ENGINE_CONFIG_DIR / "mocks.csv", ["mock", "date", "reading_paper", "qr_paper", "ar_paper"],
+               list(_mocks.values()))
+
+
+def _engine_key(key: dict) -> None:
+    """Her bank + mocks.csv saying exactly what the key says (paper N for mock_test_N)."""
+    n = storage.mock_number(key["test_id"])
+    papers = {}
+    for sec in settings.SECTIONS:
+        items = key["sections"].get(sec["code"])
+        if not items:
+            continue
+        paper = papers[sec["code"]] = f"{PAPER[sec['code']]} {n}"
+        prefix = parent_reports.PREFIX[sec["code"]]
+        _bank.setdefault(sec["code"], {})[paper] = [
+            {"question_id": f"{prefix}-P{n}-Q{i['q']:02d}", "section": sec["label"], "paper": paper,
+             "question": i["q"], "answer": i["answer"], "unit": i.get("unit", ""), "topic": i.get("topic", ""),
+             "subtopic": "", "skill": i["skill"], "difficulty": 1 + i["q"] % 3, "steps": 1, "format": ""}
+            for i in items]
+    _mocks[key["title"]] = {"mock": key["title"], "date": key.get("date") or "TBC",
+                            "reading_paper": papers.get("RC", ""), "qr_paper": papers.get("QR", ""),
+                            "ar_paper": papers.get("AR", "")}
+    _write_engine()
 
 
 def make_key(test_id: str, date: str, answer: str = "A", title: str | None = None,
@@ -56,6 +115,7 @@ def make_key(test_id: str, date: str, answer: str = "A", title: str | None = Non
                                     for q in range(1, settings.QUESTIONS_PER_SECTION + 1)]
                         for s in settings.SECTIONS if sections is None or s["code"] in sections}}
     (settings.KEYS_DIR / f"{test_id}.json").write_text(json.dumps(key))
+    _engine_key(key)
     return key
 
 
@@ -80,7 +140,7 @@ def set_live(on: bool = True) -> None:
 def add_student(sid: str, name: str, email: str = "p@x.com", **extra) -> None:
     students = storage.load_students()
     students[sid] = {"student_id": sid, "name": name, "parent_email": email, "batch": "Sat AM",
-                     "opt_out": "", "parent_email_2": "", **extra}
+                     "opt_out": "", "parent_email_2": "", "year": "Year 5", **extra}
     storage.save_students(students)
 
 

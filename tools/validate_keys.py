@@ -2,7 +2,7 @@
 
 - each section has exactly QUESTIONS_PER_SECTION questions, numbered 1..N
 - every answer is one of settings.OPTIONS
-- every question has a skill, and the skill is in skills.json (catches "Inference ")
+- every question has a skill, and the skill is in report_engine/config/tips.csv (catches "Inference ")
 - dates are unique; a mock with no date yet is a warning (mocks are then ordered by number)
 - optional bank metadata (difficulty, steps) is a whole number
 - a section with no paper mapped is a warning, not an error (it shows "not marked")
@@ -47,7 +47,7 @@ def validate(warns: list[str] | None = None) -> list[str]:
                 if not i["skill"]:
                     errs.append(f"{where}: no skill")
                 elif i["skill"] not in skills:
-                    errs.append(f"{where}: skill {i['skill']!r} not in skills.json")
+                    errs.append(f"{where}: skill {i['skill']!r} not in tips.csv")
                 for m in ("difficulty", "steps"):
                     if m in i and not str(i[m]).isdigit():
                         errs.append(f"{where}: {m} {i[m]!r} is not a whole number")

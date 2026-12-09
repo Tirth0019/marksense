@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
   <title>{% block title %}Dashboard{% endblock %} · {{ settings.CENTRE_NAME }}</title>
+  {% block head %}{% endblock %}
   <link rel="stylesheet" href="{{ static_url('style.css') }}">
   <link rel="icon" type="image/png" href="{{ static_url('icon-64.png') }}">
   <link rel="apple-touch-icon" href="{{ static_url('apple-touch-icon.png') }}">
