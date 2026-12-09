@@ -63,6 +63,30 @@ class EmailTest(unittest.TestCase):
         self.assertNotIn("Next mock", html)
         self.assertNotIn(settings.ENROL_BUTTON, html)
 
+    def test_headers_from_reply_to_and_unsubscribe(self):
+        with mock.patch.object(settings, "SEND_ALL_TO", "OFF"):
+            msg, to = self.build()
+        self.assertEqual(msg["From"], "Test Centre <centre@test.local>")
+        self.assertEqual(msg["Reply-To"], "office@test.local")
+        self.assertEqual(msg["To"], "mum@x.com, dad@x.com")
+        self.assertEqual(msg["List-Unsubscribe"], "<mailto:office@test.local?subject=Unsubscribe>")
+
+    def test_send_uses_starttls_and_smtp_login_without_sending(self):
+        """Brevo: port 587 + STARTTLS, SMTP login, one message to both parents (SMTP is mocked)."""
+        smtp = mock.MagicMock()
+        with mock.patch.object(settings, "SMTP_USERNAME", "relay-user"),              mock.patch.object(settings, "SMTP_PASSWORD", "relay-key"),              mock.patch.object(settings, "SEND_ALL_TO", "OFF"),              mock.patch("mailer.smtplib.SMTP", return_value=smtp) as SMTP:
+            went = mailer.send_report(["mum@x.com", "dad@x.com"], "Ava Lee", "Mock 1", self.pdf, NEXT)
+        self.assertEqual(SMTP.call_args.args[:2], ("smtp.test.local", 587))
+        smtp.starttls.assert_called_once()
+        self.assertIsNotNone(smtp.starttls.call_args.kwargs["context"])         # certificate checked
+        server = smtp.__enter__.return_value
+        server.login.assert_called_once_with("relay-user", "relay-key")
+        sent = server.send_message.call_args.args[0]
+        self.assertEqual(went, "mum@x.com, dad@x.com")
+        self.assertEqual(sent["To"], "mum@x.com, dad@x.com")
+        self.assertEqual([p.get_filename() for p in sent.iter_attachments()
+                          if p.get_content_type() == "application/pdf"], ["report.pdf"])
+
     def test_send_needs_configuration(self):
         with self.assertRaises(mailer.MailNotConfigured):
             mailer.send_report(["mum@x.com"], "Ava", "Mock 1", self.pdf)

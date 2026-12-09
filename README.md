@@ -45,17 +45,22 @@ cp students.example.csv students.csv
 python3 make_sheet.py                 # -> omr_sheet.pdf
 python3 tools/seed_demo.py            # LOCAL ONLY: 10 demo mocks + students
 uvicorn app:app --port 8000              # restart after code changes (--reload is flaky on Windows)
-python -m unittest discover -s tests -t tests            # 38 tests, ~20 s, never touches real data
+python -m unittest discover -s tests -t tests            # 69 tests, never touches real data
 ```
 
-Report flow: **Needs review → Ready → Approved → Sent**. Only Approved reports are emailed;
-a correction after approval puts the report back to Ready. Preview the email itself at
-`/reports/<test>/<upload>/email`.
+Report flow: **Needs review / Uploaded → Verified (a person checked every answer) → Approved
+(needs the Writing mark) → Sent**. Only Approved reports are emailed, and only when someone presses
+Send or Email approved. Preview the email itself at `/reports/<test>/<upload>/email`.
+
+Scoring: each section's marks and the hand-entered Writing mark come from `settings.py`
+(`SECTIONS[*]["marks"]`, `WRITING`), so the 400 split is a settings change. Answer keys come from her
+question bank via `tools/import_bank.py` (see PRODUCTION.md §2).
 
 Email wording lives in `settings.py` (`EMAIL_SIGN_OFF`, `ENROL_URL`, `OFFER_TEXT`); the last two are
 placeholders and `go_live_check.py` fails until they are replaced.
 
-Email: `export GMAIL_ADDRESS=... GMAIL_APP_PASSWORD=... DEV_EMAIL=you@...`.
+Email (Brevo SMTP relay, port 587 + STARTTLS): `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`,
+`MAIL_FROM_NAME`, `REPLY_TO`, `DEV_EMAIL`. `SERVICE_MODE` = `active` | `readonly` | `paused`.
 Test mode is the default. Real parents only get mail when `SEND_ALL_TO=OFF`.
 
 ## Plan step → file
@@ -92,5 +97,5 @@ pdftoppm -r 150 -png tmp.pdf tmp && python3 omr_reader.py tmp-1.png
 Read **PRODUCTION.md**: server setup, mock-day process, go-live gate, incident playbook.
 
 Confirmed with the client: 3 × 35 questions, options A–D, sender admin@strivetothrive.com.au.
-Still open: band thresholds (`settings.BANDS`, provisional until `BANDS_CONFIRMED = True`).
-Assumption: total out of 300 = each section scaled to 100 (`MARKS_PER_SECTION`).
+Bands from the client: Excellent 235+, Good 210–234, Developing below 210 (`BANDS_OUT_OF = 400`).
+Still open: how the 400 is split (`SCORING_CONFIRMED`), and her approval of the DRAFT skill tips.

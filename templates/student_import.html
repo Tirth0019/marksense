@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Import students{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p><a href="/students" class="muted back">← Students</a></p>
+    <h1>Import students</h1>
+    <p>Add or update many students at once from a spreadsheet saved as CSV.</p></div>
+</div>
+{% if done %}
+<div class="notice ok" role="status">Imported: {{ done.added }} added, {{ done.updated }} updated. <a href="/students">See the list</a></div>
+{% endif %}
+{% if errors %}
+<div class="notice warn" role="alert"><strong>Nothing was changed.</strong> Fix these rows and upload the file again:
+  <ul>{% for e in errors[:30] %}<li>{{ e }}</li>{% endfor %}{% if errors|length > 30 %}<li>…and {{ errors|length - 30 }} more</li>{% endif %}</ul>
+</div>
+{% endif %}
+<form method="post" enctype="multipart/form-data" class="card form-narrow">
+  <div class="card-body">
+    <label>CSV file
+      <input type="file" name="file" accept=".csv,text/csv" required>
+      <span class="hint">In Excel or Google Sheets: File → Save as / Download → CSV (UTF-8).</span>
+    </label>
+    <p class="small">The first row must hold the column names:</p>
+    <p><code>{{ columns|join(",") }}</code></p>
+    <ul class="small muted">
+      <li><strong>name</strong> and <strong>parent_email</strong> are required.</li>
+      <li>Leave <strong>student_id</strong> empty for a new student and one is assigned. A row with an existing ID updates that student.</li>
+      <li><strong>parent_email_2</strong>, <strong>batch</strong> and <strong>opt_out</strong> (yes/no) are optional.</li>
+      <li>If any row has a problem, nothing is imported.</li>
+    </ul>
+    <div class="form-foot"><button type="submit">Import</button> <a class="btn secondary" href="/students">Cancel</a></div>
+  </div>
+</form>
+{% endblock %}

@@ -1,4 +1,7 @@
-"""Send report emails through Gmail with an app password (C9).
+"""Send report emails through an SMTP relay - Brevo by default (C9).
+
+Settings: SMTP_HOST / SMTP_PORT (587 = STARTTLS), SMTP_USERNAME, SMTP_PASSWORD,
+MAIL_FROM (a sender verified in Brevo), MAIL_FROM_NAME, REPLY_TO.
 
 Test mode is the default: unless SEND_ALL_TO=OFF, every email goes to the
 redirect address, never to a parent.
@@ -9,9 +12,10 @@ and an HTML version with the logo embedded (cid:), so it shows without
 """
 import html
 import smtplib
+import ssl
 from datetime import date
 from email.message import EmailMessage
-from email.utils import make_msgid
+from email.utils import formataddr, make_msgid
 from pathlib import Path
 
 import settings
@@ -34,7 +38,7 @@ def _nice_date(iso: str | None) -> str:
 
 
 def _unsub_line() -> str:
-    return (f"To stop receiving these reports, reply or email {settings.GMAIL_ADDRESS} "
+    return (f"To stop receiving these reports, reply or email {settings.REPLY_TO} "
             f"with the subject \"Unsubscribe\".")
 
 
@@ -105,10 +109,10 @@ def build_message(to_addrs: list[str], student_name: str, test_title: str, pdf: 
     msg = EmailMessage()
     subject = f"{student_name} - {test_title} report"
     msg["Subject"] = f"[TEST to {', '.join(to_addrs)}] {subject}" if redirect else subject
-    msg["From"] = f"{settings.CENTRE_NAME} <{settings.GMAIL_ADDRESS}>"
+    msg["From"] = formataddr((settings.MAIL_FROM_NAME, settings.MAIL_FROM))
     msg["To"] = ", ".join(actual_to)
-    msg["Reply-To"] = settings.GMAIL_ADDRESS
-    msg["List-Unsubscribe"] = f"<mailto:{settings.GMAIL_ADDRESS}?subject=Unsubscribe>"
+    msg["Reply-To"] = settings.REPLY_TO
+    msg["List-Unsubscribe"] = f"<mailto:{settings.REPLY_TO}?subject=Unsubscribe>"
 
     msg.set_content(text_body(student_name, test_title, next_mock))
     if settings.LOGO_FILE.exists():
@@ -125,18 +129,20 @@ def build_message(to_addrs: list[str], student_name: str, test_title: str, pdf: 
 def send_report(to_addrs: list[str], student_name: str, test_title: str, pdf: Path,
                 next_mock: dict | None = None) -> str:
     """Send one report to every parent address. Returns where it actually went."""
-    if not (settings.GMAIL_ADDRESS and settings.GMAIL_APP_PASSWORD):
-        raise MailNotConfigured("GMAIL_ADDRESS / GMAIL_APP_PASSWORD not set")
+    if not settings.mail_configured():
+        raise MailNotConfigured("SMTP_USERNAME / SMTP_PASSWORD / MAIL_FROM not set")
     if not to_addrs:
         raise ValueError("student has no parent email")
     msg, actual_to = build_message(to_addrs, student_name, test_title, pdf, next_mock)
 
+    # create_default_context(): verify the relay's certificate (smtplib does not by default)
+    tls = ssl.create_default_context()
     if settings.SMTP_PORT == 465:
-        server = smtplib.SMTP_SSL(settings.SMTP_HOST, 465, timeout=30)
+        server = smtplib.SMTP_SSL(settings.SMTP_HOST, 465, timeout=30, context=tls)
     else:
         server = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=30)
-        server.starttls()
+        server.starttls(context=tls)
     with server as s:
-        s.login(settings.GMAIL_ADDRESS, settings.GMAIL_APP_PASSWORD)
-        s.send_message(msg)
+        s.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+        s.send_message(msg)  # envelope sender = From = MAIL_FROM
     return ", ".join(actual_to)

@@ -110,7 +110,7 @@ class SheetRoutesTest(unittest.TestCase):
 
 
 class ApprovedFlowTest(unittest.TestCase):
-    """Ready -> (preview) -> Approved -> Sent. Only Approved reports are emailed."""
+    """Uploaded -> Verified (a person) -> Approved (needs Writing) -> Sent. Only Approved is emailed."""
 
     def setUp(self):
         support.reset()
@@ -119,12 +119,12 @@ class ApprovedFlowTest(unittest.TestCase):
         support.add_student("200001", "Ava Lee", "a@x.com", parent_email_2="a2@x.com")
         support.add_student("200002", "Ben Kim", "b@x.com")
         support.add_student("200003", "Cy Opt", "c@x.com", opt_out="yes")
-        support.make_result("mock_test_1", "u1", "200001")
-        support.make_result("mock_test_1", "u2", "200002")
-        support.make_result("mock_test_1", "u3", "200003")
+        for uid, sid in (("u1", "200001"), ("u2", "200002"), ("u3", "200003")):
+            support.make_result("mock_test_1", uid, sid, status="Verified", writing=60)
         self.sent = []
         patches = [mock.patch.object(app.mailer, "send_report", side_effect=self._fake_send),
-                   mock.patch.object(settings, "GMAIL_APP_PASSWORD", "app-password")]
+                   mock.patch.object(settings, "SMTP_USERNAME", "relay-user"),
+                   mock.patch.object(settings, "SMTP_PASSWORD", "relay-key")]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -140,9 +140,31 @@ class ApprovedFlowTest(unittest.TestCase):
     def post(self, url, data=None):
         return call(app.app, "POST", url, data)
 
-    def test_ready_report_cannot_be_sent_until_approved(self):
+    def test_verified_report_cannot_be_sent_until_approved(self):
         self.assertEqual(self.post("/reports/mock_test_1/u1/send").status, 400)
         self.assertEqual(self.sent, [])
+
+    def test_unverified_report_cannot_be_approved(self):
+        support.make_result("mock_test_1", "u5", "200002", status="Uploaded", writing=60)
+        self.assertEqual(self.post("/reports/mock_test_1/u5/approve").status, 409)
+        self.assertEqual(self.status("u5"), "Uploaded")
+
+    def test_approve_is_blocked_until_writing_is_entered(self):
+        support.make_result("mock_test_1", "u1", "200001", status="Verified")      # no writing
+        res = self.post("/reports/mock_test_1/u1/approve")
+        self.assertEqual(res.status, 409)
+        self.assertIn("Writing", res.text)
+        self.assertEqual(self.post("/results/mock_test_1/u1/writing", {"writing": "101"}).status, 400)
+        self.assertEqual(self.post("/results/mock_test_1/u1/writing", {"writing": "71.5"}).status, 303)
+        self.assertEqual(self.post("/reports/mock_test_1/u1/approve").status, 303)
+        self.assertEqual(self.status("u1"), "Approved")
+
+    def test_changing_writing_after_approval_needs_fresh_approval(self):
+        self.post("/reports/mock_test_1/u1/approve")
+        self.post("/results/mock_test_1/u1/writing", {"writing": "61"})
+        r = storage.load_result("mock_test_1", "u1")
+        self.assertEqual((r["status"], r["writing"]), ("Verified", 61))
+        self.assertIn('"writing"', settings.LOG_FILE.read_text())
 
     def test_preview_then_approve_then_send(self):
         pdf = call(app.app, "GET", "/reports/mock_test_1/u1/pdf")
@@ -160,30 +182,38 @@ class ApprovedFlowTest(unittest.TestCase):
         self.assertEqual(self.sent[0]["to"], ["a@x.com", "a2@x.com"])     # both parents
         self.assertEqual((self.sent[0]["next"], self.sent[0]["pdf"]), ("2027-01-24", b"%PDF"))
 
-    def test_undo_approval(self):
+    def test_undo_approval_goes_back_to_verified(self):
         self.post("/reports/mock_test_1/u1/approve")
         self.post("/reports/mock_test_1/u1/approve", {"undo": "1"})
-        self.assertEqual(self.status("u1"), "Ready")
+        self.assertEqual(self.status("u1"), "Verified")
         self.assertEqual(self.post("/reports/mock_test_1/u1/approve", {"undo": "1"}).status, 409)
 
-    def test_correction_after_approval_needs_fresh_approval(self):
+    def test_answer_correction_after_approval_voids_the_checks(self):
         self.post("/reports/mock_test_1/u1/approve")
-        self.post("/review/mock_test_1/u1", {"student_id": "200001"})
+        self.post("/review/mock_test_1/u1", {"student_id": "200001"})    # nothing changed
+        self.assertEqual(self.status("u1"), "Approved")
+        self.post("/review/mock_test_1/u1", {"student_id": "200001", "q_RC1": "B"})
         r = storage.load_result("mock_test_1", "u1")
-        self.assertEqual(r["status"], "Ready")
+        self.assertEqual((r["status"], r["overrides"], r["writing"]), ("Uploaded", {"RC1": "B"}, 60))
         self.assertNotIn("approved_at", r)
+        self.assertNotIn("verified_at", r)
 
     def test_approve_all_then_email_all_sends_only_approved(self):
         support.make_result("mock_test_1", "u4", "200002", status="Needs review", flagged=("RC1",))
+        support.make_result("mock_test_1", "u6", "200002", status="Verified")       # no writing
         res = self.post("/reports/mock_test_1/approve-all")
-        self.assertEqual(res.location, "/reports?test=mock_test_1&approved=3")
-        self.assertEqual(self.status("u4"), "Needs review")                # not approved
-        self.post("/reports/mock_test_1/u2/approve", {"undo": "1"})       # Ben back to Ready
+        self.assertEqual(res.location, "/reports?test=mock_test_1&approved=3&skipped=1")
+        self.assertEqual((self.status("u4"), self.status("u6")), ("Needs review", "Verified"))
+        self.post("/reports/mock_test_1/u2/approve", {"undo": "1"})       # Ben back to Verified
 
         res = self.post("/reports/mock_test_1/send-all")
         self.assertEqual(res.location, "/reports?test=mock_test_1&sending=1")
         self.assertEqual([s["name"] for s in self.sent], ["Ava Lee"])      # Ben not approved, Cy opted out
-        self.assertEqual([self.status(u) for u in ("u1", "u2", "u3")], ["Sent", "Ready", "Approved"])
+        self.assertEqual([self.status(u) for u in ("u1", "u2", "u3")], ["Sent", "Verified", "Approved"])
+
+    def test_email_all_refused_when_mail_not_set_up(self):
+        with mock.patch.object(settings, "SMTP_PASSWORD", ""):
+            self.assertEqual(self.post("/reports/mock_test_1/send-all").status, 503)
 
     def test_reports_page_shows_the_steps(self):
         self.post("/reports/mock_test_1/u1/approve")
@@ -195,6 +225,154 @@ class ApprovedFlowTest(unittest.TestCase):
         self.post("/reports/mock_test_1/u2/approve")
         self.post("/students/200002/delete")
         self.assertEqual(self.post("/reports/mock_test_1/u2/send").status, 400)
+
+
+class ReviewTest(unittest.TestCase):
+    """The review page shows every answer and a person marks the sheet Verified."""
+
+    def setUp(self):
+        support.reset()
+        support.make_key("mock_test_1", "2027-01-10")
+        support.add_student("200001", "Ava Lee")
+        r = support.make_result("mock_test_1", "u1", "200001", flagged=("RC2", "QR5"), status="Needs review")
+        r["questions"]["RC3"]["answer"] = None                      # read as blank
+        r["questions"]["QR5"]["reason"] = "multiple"
+        storage.save_result(r)
+
+    def test_page_lists_all_answers_with_states(self):
+        page = call(app.app, "GET", "/review/mock_test_1/u1").text
+        n = settings.QUESTIONS_PER_SECTION * len(settings.SECTIONS)
+        self.assertEqual(page.count('<select name="q_'), n)
+        self.assertIn("acell blank", page)
+        self.assertIn("acell multiple", page)
+        self.assertIn("acell unclear", page)
+        self.assertIn('name="writing"', page)
+
+    def test_verify_refused_while_flags_unresolved(self):
+        res = call(app.app, "POST", "/review/mock_test_1/u1", {"q_RC2": "B", "action": "verify"})
+        self.assertIn("error=Not+verified", res.location)
+        self.assertEqual(storage.load_result("mock_test_1", "u1")["status"], "Needs review")
+
+    def test_resolve_change_and_verify_with_writing(self):
+        res = call(app.app, "POST", "/review/mock_test_1/u1",
+                   {"q_RC2": "B", "q_QR5": "blank", "q_AR1": "C", "q_AR2": "A", "writing": "55.5",
+                    "action": "verify"})
+        self.assertEqual(res.location, "/scan?test=mock_test_1")
+        r = storage.load_result("mock_test_1", "u1")
+        self.assertEqual(r["overrides"], {"RC2": "B", "QR5": None, "AR1": "C"})   # AR2 = as read: no override
+        self.assertEqual((r["status"], r["verified_by"], r["writing"]), ("Verified", "local", 55.5))
+        self.assertIn("acell changed", call(app.app, "GET", "/review/mock_test_1/u1").text)
+
+    def test_bad_writing_mark_is_rejected(self):
+        for bad in ("abc", "-1", "100.5", "60.3"):
+            with self.subTest(bad):
+                res = call(app.app, "POST", "/review/mock_test_1/u1", {"writing": bad})
+                self.assertIn("error=Writing", res.location)
+                self.assertNotIn("writing", storage.load_result("mock_test_1", "u1"))
+
+
+class OutputsTest(unittest.TestCase):
+    def setUp(self):
+        support.reset()
+        support.make_key("mock_test_1", "2027-01-10")
+        support.add_student("200001", "Ava Lee")
+        support.add_student("200002", "Ben/../Kim")
+        r = support.make_result("mock_test_1", "u1", "200001", status="Verified", writing=60)
+        r["questions"]["RC4"]["answer"] = "C"
+        storage.save_result(r)
+        support.make_result("mock_test_1", "u2", "200002", status="Approved", writing=40)
+        support.make_result("mock_test_1", "u3", "200002", status="Uploaded")
+
+    def test_correction_sheet_pdf(self):
+        res = call(app.app, "GET", "/reports/mock_test_1/u1/corrections.pdf")
+        self.assertEqual((res.status, res.body[:4]), (200, b"%PDF"))
+        self.assertEqual(call(app.app, "GET", "/reports/mock_test_1/u3/corrections.pdf").status, 400)
+
+    def test_zip_has_report_and_corrections_for_checked_sheets_only(self):
+        import io
+        import zipfile
+        res = call(app.app, "GET", "/reports/mock_test_1/download.zip")
+        self.assertEqual((res.status, res.headers["content-type"]), (200, "application/zip"))
+        names = sorted(zipfile.ZipFile(io.BytesIO(res.body)).namelist())
+        self.assertEqual(len(names), 4)
+        self.assertTrue(all("/" not in n and ".." not in n for n in names))
+        self.assertIn("Ava Lee (200001) - Mock Test 1 corrections.pdf", names)
+
+    def test_student_page_shows_charts_and_skills(self):
+        page = call(app.app, "GET", "/students/200001").text
+        self.assertIn('class="chart"', page)
+        self.assertIn("Skills, all mocks", page)
+        self.assertIn(f"/ {int(settings.max_total())}", page)
+
+
+class StudentImportTest(unittest.TestCase):
+    def setUp(self):
+        support.reset()
+        support.add_student("200001", "Ava Lee", "mum@x.com")
+
+    def upload(self, text: str):
+        return call(app.app, "POST", "/students/import",
+                    files={"file": ("students.csv", text.encode("utf-8-sig"), "text/csv")})
+
+    def test_import_adds_and_updates(self):
+        res = self.upload("name,parent_email,parent_email_2,student_id,batch,opt_out\n"
+                          "New Kid,new@x.com,new2@x.com,,Sun PM,no\n"
+                          "Ava Lee,mum@x.com,,200001,Sat PM,yes\n")
+        self.assertEqual(res.status, 200)
+        self.assertIn("1 added, 1 updated", res.text)
+        s = storage.load_students()
+        self.assertEqual((s["200002"]["name"], s["200002"]["parent_email_2"], s["200002"]["opt_out"]),
+                         ("New Kid", "new2@x.com", ""))
+        self.assertEqual((s["200001"]["batch"], s["200001"]["opt_out"]), ("Sat PM", "yes"))
+        self.assertIn('"student-import"', settings.LOG_FILE.read_text())
+
+    def test_one_bad_row_imports_nothing(self):
+        res = self.upload("name,parent_email\nGood One,g@x.com\nBad One,not-an-email\n")
+        self.assertEqual(res.status, 400)
+        self.assertIn("Row 3", res.text)
+        self.assertEqual(list(storage.load_students()), ["200001"])
+
+    def test_missing_columns_and_empty_file(self):
+        self.assertEqual(self.upload("first,last\nA,B\n").status, 400)
+        self.assertEqual(self.upload("").status, 400)
+
+
+class ServiceModeTest(unittest.TestCase):
+    def setUp(self):
+        support.reset()
+        support.add_student("200001", "Ava Lee")
+
+    def test_paused_shows_notice_everywhere_but_healthz(self):
+        with mock.patch.object(settings, "SERVICE_MODE", "paused"), \
+             mock.patch.object(settings, "SERVICE_CONTACT", "Tirth on 0400 000 000"):
+            page = call(app.app, "GET", "/students")
+            self.assertEqual(page.status, 503)
+            self.assertIn("Service paused", page.text)
+            self.assertIn("Tirth on 0400 000 000", page.text)
+            self.assertEqual(call(app.app, "POST", "/students/200001/delete").status, 503)
+            self.assertEqual(call(app.app, "GET", "/healthz").status, 200)
+        self.assertIn("200001", storage.load_students())
+
+    def test_readonly_allows_viewing_but_not_changes(self):
+        with mock.patch.object(settings, "SERVICE_MODE", "readonly"):
+            page = call(app.app, "GET", "/students/200001")
+            self.assertEqual(page.status, 200)
+            self.assertIn("Account on hold", page.text)
+            self.assertEqual(call(app.app, "GET", "/students/200001/sheet.pdf").status, 200)
+            self.assertEqual(call(app.app, "POST", "/students/200001/delete").status, 423)
+        self.assertIn("200001", storage.load_students())
+
+    def test_each_switch_is_audited(self):
+        marker = settings.DATA_DIR / "service_mode.txt"
+        marker.unlink(missing_ok=True)
+        with mock.patch.object(settings, "SERVICE_MODE", "readonly"):
+            app._record_service_mode()
+            app._record_service_mode()                                # no change: no second entry
+        app._record_service_mode()
+        lines = [l for l in settings.LOG_FILE.read_text().splitlines() if "service-mode" in l]
+        self.assertEqual(len(lines), 2)
+        self.assertIn('"before": "active", "after": "readonly"', lines[0])
+        self.assertIn('"before": "readonly", "after": "active"', lines[1])
 
 
 if __name__ == "__main__":

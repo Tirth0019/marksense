@@ -1,4 +1,10 @@
 {
-  "Inference": "Read the passage, then ask: what must be true, not what might be true. Underline the line that proves it.",
-  "Main idea": "After each paragraph, write a 5-word summary. The main idea is what all the summaries share."
+  "Literal retrieval": "DRAFT: Find the exact words in the passage that answer the question before choosing. If you can't point to the line, re-read.",
+  "Inference": "DRAFT: Ask what must be true, not what might be true. Underline the clue that proves your answer.",
+  "Evaluative": "DRAFT: Ask why the writer included this and how well it works. Judge using evidence from the text, not your own opinion.",
+  "Figurative language & technique": "DRAFT: Name the technique (simile, metaphor, personification), then say what it makes the reader picture or feel.",
+  "Comparing & combining texts": "DRAFT: Make a quick two-column note for each text, then look for what is the same and what is different.",
+  "Main idea & theme": "DRAFT: After each paragraph, write a five-word summary. The main idea is what all the summaries share.",
+  "Vocabulary in context": "DRAFT: Cover the word, read the whole sentence, and guess a word that fits. Choose the option closest to your guess.",
+  "Apply to a new situation": "DRAFT: State the rule or idea from the text in your own words first, then test each option against it."
 }

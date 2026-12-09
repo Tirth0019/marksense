@@ -36,11 +36,24 @@ Still open: answer keys and skills (due tomorrow), student list and tutor logins
 
 ## 2. Content (when her files arrive)
 
+Her question bank (`question_id,section,paper,question,answer,unit,topic,subtopic,skill,difficulty,steps,format`)
+goes in through `tools/import_bank.py`. Which paper is in which mock comes from a small mapping CSV
+(copy `mocks_template.csv`: `mock,title,date,RC,QR,AR`, one paper name per section, empty = not marked yet).
 ```bash
-python3 tools/csv_to_keys.py keys.csv tests.csv   # her template -> answer_keys/*.json
-python3 tools/validate_keys.py                     # must say "All keys valid"
+python3 tools/import_bank.py --mocks mocks.csv question_bank_READING.csv --dry-run   # check only
+python3 tools/import_bank.py --mocks mocks.csv question_bank_READING.csv            # writes answer_keys/
+python3 tools/validate_keys.py                     # errors must be 0; WARN = a section not mapped yet
 ```
-- [ ] Every skill in the keys has a tip in `skills.json`. Draft the tips and send them for her approval (C5).
+The bank keeps unit (passage), topic, subtopic, difficulty, steps and format in each key; the
+correction sheet shows the passage. Nothing is written if any row has a problem, and existing keys
+are only replaced with `--force`. Never commit the bank or `answer_keys/*.json`.
+Checked 2026-12-09: her Reading bank (10 papers × 35) imports with no errors.
+- [ ] `skills.json` holds her 8 Reading skills. The tips are marked `DRAFT:`. Send them for her approval (C5);
+      `go_live_check.py` fails while any tip still starts with `DRAFT`. Add QR/AR skills when those banks arrive.
+- [ ] Scoring: `SECTIONS[*]["marks"]` + `WRITING["marks"]` in `settings.py` make up the total (now 100 × 4 = 400).
+      When she confirms the split, change only those numbers and set `SCORING_CONFIRMED = True`.
+      Bands (Excellent 235+, Good 210–234, Developing below 210) are out of `BANDS_OUT_OF = 400`;
+      if she meant out of 300, change that one number.
 - [ ] `students.csv`: 6-digit unique IDs, valid parent emails, batch = "Year 4" / "Year 5" or her batch names.
 - [ ] Edit `settings.BANDS` once she replies, then set `BANDS_CONFIRMED = True`.
 
@@ -65,16 +78,20 @@ adds the nightly backup cron job. It is safe to re-run.
 Then:
 - [x] Server set up 2026-12-09 (`v0.2.0` + setup fixes): 38 tests pass on the server, reboot-safe.
 - [x] `/etc/marksense.env`: test mode (`SEND_ALL_TO` empty, `DEV_EMAIL` = your address), `PUBLIC_HOST` set.
-- [ ] `/etc/marksense.env`: add `GMAIL_APP_PASSWORD` once she creates it, then `systemctl restart marksense`.
+- [x] `/etc/marksense.env` switched to Brevo variables (v0.3.0): `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`,
+      `MAIL_FROM`, `MAIL_FROM_NAME`, `REPLY_TO`, `SERVICE_MODE=active`, `SERVICE_CONTACT`.
+- [ ] Add `SMTP_USERNAME` / `SMTP_PASSWORD` (Brevo → SMTP & API → SMTP key) once her Brevo account and
+      domain authentication (SPF/DKIM for strivetothrive.com.au) are done, then `systemctl restart marksense`.
 - [x] Her DNS: **A record** `marks` → `170.64.218.72` (live; Let's Encrypt certificate issued, auto-renews).
 - [x] `/etc/caddy/Caddyfile` from `deploy/Caddyfile` with an `admin` login. The password is on the server
       only: `ssh marksense cat /root/marksense-logins.txt`.
-- [ ] One line per tutor: `caddy hash-password`, add `name <hash>` under `basic_auth`, then
+- [x] Logins `shivanshi` and `helpdesk` added; passwords in `/root/marksense-logins.txt`.
+- [ ] One line per extra tutor: `caddy hash-password`, add `name <hash>` under `basic_auth`, then
       `sudo -u caddy caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`.
       Validate **as the caddy user**: run as root it creates a root-owned log file and the reload fails.
 - [ ] Copy `students.csv`, `answer_keys/` and `skills.json` to `/opt/marksense`, then
       `chown -R marksense:marksense /opt/marksense`.
-- [ ] Turn on the provider's **weekly snapshots** as a second backup copy.
+- [ ] Turn on **DigitalOcean Backups** for the droplet (Droplet → Backups → Enable) as a second copy. Only you can do this in the panel.
 
 **Verify:** HTTP redirects to HTTPS. A wrong password gets 401. `/files/...` asks for a login.
 `systemctl restart marksense` and a full `reboot` both bring the site back by themselves.
@@ -105,12 +122,18 @@ then prints their sheet from the student page, or writes and bubbles that ID on 
 An unknown ID on a scanned sheet also offers **"Add as a new student"** on the review page.
 
 **After the test:** tutors photograph sheets on the desk by the window, all four corners in view,
-and upload in batches of 10–20. Work the **Needs review** list to zero. Then:
-1. On **Reports**, preview reports (PDF, and "Email" for the message itself) and press **Approve**
-   on each one you're happy with. **Approve all** exists, but only after you've read a few.
-   Any correction made after approving puts the report back to Ready.
-2. Send one approved report to yourself first.
-3. Press **Email approved**. Only Approved reports go; Ready ones never do. It runs in the
+and upload in batches of 10–20. Statuses: **Needs review / Uploaded → Verified → Approved → Sent**.
+Nothing is ever sent automatically.
+1. On **Scan**, open each sheet (**Fix** for Needs review, **Check** for Uploaded). The page shows the
+   photo and **every** answer; blank, multiple and unclear ones are highlighted. Compare, correct,
+   enter the Writing mark if you have it, and press **Save and mark verified**.
+2. On **Reports**, enter any missing **Writing** marks (a report can't be approved without one),
+   preview the report, correction sheet and email, then **Approve**. **Approve all** approves only
+   Verified reports that have a Writing mark. Changing answers after approval sends the sheet back to
+   Uploaded; changing the Writing mark sends it back to Verified.
+3. Send one approved report to yourself first. **Download all (ZIP)** gives every report and
+   correction sheet for the mock (for printing or her records).
+4. Press **Email approved**. Only Approved reports go. It runs in the
    background and pauses 2 s between emails. Both parent emails get the same message.
    Refresh to watch progress. Failures show in red and can be resent one by one.
 
@@ -135,7 +158,20 @@ ssh SERVER
 cd /opt/marksense && sudo -u marksense git fetch --tags && sudo -u marksense git checkout v1.x.y   && sudo -u marksense venv/bin/pip install -r requirements.lock
 sudo systemctl restart marksense && curl -su admin https://marks.strivetothrive.com.au/healthz
 ```
+Before every deploy: all tests pass locally, the release is tagged, and `/healthz` answers after the restart.
 Never deploy on a mock day. If something breaks: `git checkout <previous tag>` and restart.
+
+### Service mode (agreed with the client in writing, visible to her, never hidden)
+
+`SERVICE_MODE` in `/etc/marksense.env`, then `systemctl restart marksense`. Each change is written to `data/audit.log`.
+
+| Value | Effect |
+|---|---|
+| `active` | Normal |
+| `readonly` | View and download only. Uploads, edits and emails are refused, and a banner says "Account on hold, please contact `SERVICE_CONTACT`" |
+| `paused` | Every page shows a polite "Service paused" notice with `SERVICE_CONTACT`. Data is untouched; `/healthz` still works |
+
+A typo in the value means `readonly`, never `active` and never a lock-out.
 
 ## 8. Incident playbook
 
@@ -146,7 +182,7 @@ Never deploy on a mock day. If something breaks: `git checkout <previous tag>` a
 | A parent disputes a mark | Open the result: photo, flattened sheet, fill %, any tutor override and who made it (`audit.log`). Correct the answer, then **Resend** |
 | Wrong answer in a key after reports went out | Fix the key, run `validate_keys.py`. Scores recompute; resend the affected reports with a short note. Earlier sent PDFs stay under `data/reports/<test>/sent/` |
 | Emails in spam | She marks the first one "not spam" and adds the address to contacts; ask parents to do the same |
-| App password revoked (password change) | Create a new one and update `/etc/marksense.env`, then restart |
+| Email login fails | Create a new SMTP key in Brevo, update `SMTP_PASSWORD` in `/etc/marksense.env`, then restart |
 
 ## What makes this "smooth" (already in the code)
 

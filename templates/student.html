@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ s.name }}{% endblock %}
 {% block content %}
-{% set sat = progress|selectattr("total")|list %}
+{% set sat = progress|rejectattr("total", "none")|list %}
 {% set totals = sat|map(attribute="total")|list %}
 <div class="page-head">
   <div class="person">
@@ -21,14 +21,28 @@
 {% if request.query_params.get("saved") %}<div class="notice ok" role="status">Saved.</div>{% endif %}
 
 <div class="stats">
-  <div class="stat"><div class="stat-label">Latest score</div><div class="stat-value">{{ totals[-1] if totals else "–" }}<small class="muted"> / 300</small></div></div>
+  <div class="stat"><div class="stat-label">Latest score</div><div class="stat-value">{{ totals[-1] if totals else "–" }}<small class="muted"> / {{ max_total|round|int }}</small></div></div>
   <div class="stat"><div class="stat-label">Best score</div><div class="stat-value">{{ totals|max if totals else "–" }}</div></div>
   <div class="stat"><div class="stat-label">Average</div><div class="stat-value">{{ "%.0f"|format(totals|sum / totals|length) if totals else "–" }}</div></div>
-  <div class="stat"><div class="stat-label">Mocks sat</div><div class="stat-value">{{ sat|length }}<small class="muted"> / {{ progress|length }}</small></div></div>
+  <div class="stat"><div class="stat-label">Mocks counted</div><div class="stat-value">{{ sat|length }}<small class="muted"> / {{ progress|length }}</small></div></div>
 </div>
 
+{% if recurring %}
+<div class="notice warn" role="note"><strong>Recurring weakness{{ "es" if recurring|length > 1 }}:</strong>
+  {% for r in recurring[:3] %}{{ r.skill }} <span class="small">(weak in {{ r.weak_in }} of {{ r.mocks }} mocks)</span>{{ ", " if not loop.last }}{% endfor %}{% if recurring|length > 3 %} and {{ recurring|length - 3 }} more, see Skills below{% endif %}.
+</div>
+{% endif %}
+
 <div class="section-head"><h2>Progress across mocks</h2>
-  {% if sat|length < 2 %}<span class="muted">Progress appears after the next mock.</span>{% endif %}</div>
+  {% if sat|length < 2 %}<span class="muted">Trends appear after the next mock.</span>{% endif %}</div>
+{% if section_charts %}
+<div class="chart-grid">
+  <div class="card chart-card"><div class="chart-head"><span>Total</span><span class="num">{{ totals[-1] if totals else "–" }} <small class="muted">/ {{ max_total|round|int }}</small></span></div>{{ total_chart|safe }}</div>
+  {% for c in section_charts %}
+  <div class="card chart-card"><div class="chart-head"><span>{{ c.label }}</span><span class="num">{{ c.latest if c.latest is not none else "–" }} <small class="muted">/ {{ c.marks }}</small></span></div>{{ c.svg|safe }}</div>
+  {% endfor %}
+</div>
+{% endif %}
 <div class="card table-wrap">
 <table>
   <thead><tr><th>Mock</th><th class="hide-sm">Date</th><th style="width:35%">Score</th><th class="right">Total</th><th class="right">Change</th></tr></thead>
@@ -37,8 +51,8 @@
   <tr>
     <td>{{ p.title }}</td>
     <td class="num muted hide-sm">{{ p.date }}</td>
-    <td>{% if p.total is not none %}<div class="bar"><i style="width:{{ [p.total / 3, 100]|min }}%"></i></div>{% endif %}</td>
-    <td class="right num">{% if p.total is not none %}{{ p.total }}{% else %}<span class="muted">Not sat</span>{% endif %}</td>
+    <td>{% if p.total is not none %}<div class="bar"><i style="width:{{ [p.total * 100 / max_total, 100]|min }}%"></i></div>{% endif %}</td>
+    <td class="right num">{% if p.total is not none %}{{ p.total }}{% else %}<span class="muted">Not counted</span>{% endif %}</td>
     <td class="right num">{% if p.change is not none %}<span class="{{ 'up' if p.change > 0 else 'down' if p.change < 0 else 'muted' }}">{{ "%+.1f"|format(p.change) }}</span>{% else %}<span class="zero">–</span>{% endif %}</td>
   </tr>
   {% else %}
@@ -47,4 +61,24 @@
   </tbody>
 </table>
 </div>
+<p class="muted small">A mock counts once its report is verified and the Writing mark is in.</p>
+
+{% if skills %}
+<div class="section-head"><h2>Skills, all mocks</h2><span class="muted">Weakest first</span></div>
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>Skill</th><th style="width:30%" class="hide-sm"></th><th class="right">Accuracy</th><th class="right hide-sm">Weak in</th></tr></thead>
+  <tbody>
+  {% for k in skills %}
+  <tr>
+    <td>{{ k.skill }}{% if not k.enough %} <span class="muted small">(few questions)</span>{% endif %}</td>
+    <td class="hide-sm"><div class="bar {{ 'weak' if k.weak else 'strong' if k.strong }}"><i style="width:{{ k.pct }}%"></i></div></td>
+    <td class="right num">{{ k.text }}</td>
+    <td class="right num hide-sm">{{ k.weak_in or "–" }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
 {% endblock %}

@@ -12,27 +12,23 @@ import _path  # noqa: F401
 import settings
 import storage
 
-SKILLS = ["Inference", "Main idea", "Vocabulary in context", "Fractions",
-          "Ratios", "Word problems", "Patterns", "Spatial reasoning", "Analogies"]
 
 
 def main() -> None:
-    tips = storage.load_skills()
-    for s in SKILLS:
-        tips.setdefault(s, f"Practise 10 {s.lower()} questions a week and review every mistake.")
-    settings.SKILLS_FILE.write_text(json.dumps(tips, indent=2))
-    skills = list(storage.load_skills())
+    skills = list(storage.load_skills())  # the real skill list; demo never writes skills.json
+    units = ["The Last Lantern", "River Days", "Letters Home", "The Glass Bridge", "Weather Watch"]
     for n in range(1, 11):
         rnd = random.Random(n)
         key = {"test_id": f"mock_test_{n}", "title": f"Mock {n}", "date": f"2027-01-{n * 2:02d}",
                "sections": {s["code"]: [{"q": q, "answer": rnd.choice(settings.OPTIONS),
-                                         "skill": rnd.choice(skills)}
+                                         "skill": rnd.choice(skills),
+                                         "unit": units[(q - 1) // 7], "topic": "Demo"}
                                         for q in range(1, settings.QUESTIONS_PER_SECTION + 1)]
                             for s in settings.SECTIONS}}
         (settings.KEYS_DIR / f"mock_test_{n}.json").write_text(json.dumps(key, indent=1))
 
     storage.save_students({
-        "100001": {"student_id": "100001", "name": "Aarav Demo-Longname Sharma", "parent_email": "parent1@example.com", "batch": "Sat AM", "opt_out": ""},
+        "100001": {"student_id": "100001", "name": "Aarav Demo-Longname Sharma", "parent_email": "parent1@example.com", "parent_email_2": "parent1b@example.com", "batch": "Sat AM", "opt_out": ""},
         "100002": {"student_id": "100002", "name": "Mia Demo", "parent_email": "parent2@example.com", "batch": "Sat AM", "opt_out": ""},
         "100003": {"student_id": "100003", "name": "Opted Out", "parent_email": "parent3@example.com", "batch": "Sun PM", "opt_out": "yes"},
     })
@@ -50,8 +46,11 @@ def main() -> None:
                 qs[f"{code}{it['q']}"] = {"answer": ans, "flagged": False, "reason": "", "fills": {}}
         storage.save_result({"upload_id": f"demo-{n}", "test_id": key["test_id"],
                              "created_at": f"{key['date']}T10:00:00+00:00", "student_id": "100001",
-                             "questions": qs, "overrides": {}, "status": "Ready", "error": None})
-    print("demo data created: 10 keys, 3 students, 9 results for 100001")
+                             "questions": qs, "overrides": {}, "error": None,
+                             "writing": round(rnd.uniform(45, 85) * 2) / 2,
+                             "status": "Sent" if n < 9 else "Approved" if n == 9 else "Verified",
+                             "verified_by": "demo", "verified_at": f"{key['date']}T11:00:00+00:00"})
+    print("demo data created: 10 keys, 3 students, 9 checked results for 100001")
 
 
 if __name__ == "__main__":

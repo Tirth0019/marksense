@@ -7,12 +7,21 @@
 <div class="card">
 <dl class="kv">
   <dt>Centre</dt><dd>{{ settings.CENTRE_NAME }} <span class="muted">· {{ settings.CENTRE_TAGLINE }}</span></dd>
-  <dt>Sections</dt><dd>{% for s in settings.SECTIONS %}{{ s.label }} <span class="muted">({{ settings.QUESTIONS_PER_SECTION }} Q)</span>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+  <dt>Service</dt><dd>{% if settings.SERVICE_MODE == "active" %}<span class="status approved"><span class="dot"></span>Active</span>
+    {% elif settings.SERVICE_MODE == "readonly" %}<span class="status needs-review"><span class="dot"></span>On hold (view only)</span>
+    {% else %}<span class="status retake-photo"><span class="dot"></span>Paused</span>{% endif %}</dd>
+  <dt>Scoring</dt><dd>{% for s in settings.SECTIONS %}{{ s.label }} {{ s.marks }}{% if not loop.last %} + {% endif %}{% endfor %}{% if settings.WRITING %} + {{ settings.WRITING.label }} {{ settings.WRITING.marks }} <span class="muted">(entered by hand)</span>{% endif %}
+    = <strong>{{ settings.max_total()|round|int }}</strong>{% if not settings.SCORING_CONFIRMED %} <span class="tag">To confirm</span>{% endif %}
+    <div class="muted small">{{ settings.QUESTIONS_PER_SECTION }} questions per bubbled section, scaled to its marks.</div></dd>
+  <dt>Bands</dt><dd>{% for cut, name, _ in settings.BANDS %}{{ name }} {% if cut %}{{ cut }}+{% else %}below {{ settings.BANDS[loop.index0 - 1][0] }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
+    <span class="muted">(out of {{ settings.BANDS_OUT_OF }})</span>{% if not settings.BANDS_CONFIRMED %} <span class="tag">To confirm</span>{% endif %}</dd>
+  <dt>Skills</dt><dd>A skill is called a weakness only with {{ settings.SKILL_MIN_QUESTIONS }}+ questions in a mock and under {{ settings.SKILL_WEAK_PCT }}% right (a strength at {{ settings.SKILL_STRONG_PCT }}%+); recurring when weak in {{ settings.RECURRING_MIN_MOCKS }}+ mocks.</dd>
   <dt>Options</dt><dd>{{ settings.OPTIONS|join(", ") }}</dd>
-  <dt>Sending address</dt><dd>{{ settings.GMAIL_ADDRESS or "Not set" }}
-    <span class="status {{ 'ready' if mail_ok else 'retake-photo' }}" style="margin-left:.5rem"><span class="dot"></span>{{ "Password configured" if mail_ok else "Password not configured" }}</span></dd>
+  <dt>Email server</dt><dd>{{ settings.SMTP_HOST or "Not set" }}:{{ settings.SMTP_PORT }}
+    <span class="status {{ 'approved' if mail_ok else 'retake-photo' }}" style="margin-left:.5rem"><span class="dot"></span>{{ "Login configured" if mail_ok else "Login not configured" }}</span></dd>
+  <dt>From</dt><dd>{{ settings.MAIL_FROM_NAME }} &lt;{{ settings.MAIL_FROM or "not set" }}&gt; <span class="muted">· replies to {{ settings.REPLY_TO or "–" }}</span></dd>
   <dt>Mode</dt><dd>{% if redirect %}<span class="status needs-review"><span class="dot"></span>Test mode</span> <span class="muted">· all mail goes to {{ redirect }}</span>
-    {% else %}<span class="status ready"><span class="dot"></span>Live</span> <span class="muted">· mail goes to parents</span>{% endif %}</dd>
+    {% else %}<span class="status approved"><span class="dot"></span>Live</span> <span class="muted">· mail goes to parents</span>{% endif %}</dd>
   <dt>Email sign-off</dt><dd>{{ settings.EMAIL_SIGN_OFF }}</dd>
   <dt>Enrol link</dt><dd>{{ settings.ENROL_URL or "None" }}{% if "PLACEHOLDER" in settings.ENROL_URL %} <span class="tag">Placeholder</span>{% endif %}</dd>
   <dt>Offer text</dt><dd>{{ settings.OFFER_TEXT or "None" }}{% if "PLACEHOLDER" in settings.OFFER_TEXT %} <span class="tag">Placeholder</span>{% endif %}</dd>

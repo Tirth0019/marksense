@@ -6,6 +6,7 @@ On the server: systemd runs it on 127.0.0.1:8000 behind Caddy (HTTPS + login).
 Auth is NOT handled here: Caddy's basic_auth protects every route, including
 /files. Never expose port 8000 directly.
 """
+import csv
 import io
 import json
 import re
@@ -13,6 +14,7 @@ import logging
 import shutil
 import threading
 import time
+import zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -21,6 +23,8 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+import charts
+import corrections
 import image_io
 import mailer
 import make_sheet
@@ -53,6 +57,18 @@ async def same_origin_posts(request: Request, call_next):
     return await call_next(request)
 
 
+@app.middleware("http")
+async def service_mode(request: Request, call_next):
+    """SERVICE_MODE (see settings.py). Visible to the client, never hidden; /healthz always works."""
+    path = request.url.path
+    if settings.SERVICE_MODE == "paused" and not (path == "/healthz" or path.startswith("/static/")):
+        return templates.TemplateResponse(request, "paused.html", {}, status_code=503,
+                                          headers={"Retry-After": "86400"})
+    if settings.SERVICE_MODE == "readonly" and request.method == "POST":
+        return templates.TemplateResponse(request, "readonly.html", {}, status_code=423)
+    return await call_next(request)
+
+
 def audit(request: Request | None, action: str, **details) -> None:
     """Append-only record of who did what (user comes from Caddy basic_auth)."""
     user = request.headers.get("x-remote-user", "local") if request else "system"
@@ -62,6 +78,19 @@ def audit(request: Request | None, action: str, **details) -> None:
     log.info("audit %s", line)
 app.mount("/static", StaticFiles(directory=settings.BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=settings.BASE_DIR / "templates")
+
+
+def _record_service_mode() -> None:
+    """Each switch of SERVICE_MODE goes into audit.log (switching = edit env + restart)."""
+    marker = settings.DATA_DIR / "service_mode.txt"
+    before = marker.read_text().strip() if marker.exists() else "active"
+    if before != settings.SERVICE_MODE:
+        audit(None, "service-mode", before=before, after=settings.SERVICE_MODE)
+        log.warning("SERVICE_MODE is %s", settings.SERVICE_MODE)
+    marker.write_text(settings.SERVICE_MODE)
+
+
+_record_service_mode()
 
 
 def static_url(name: str) -> str:
@@ -100,18 +129,29 @@ def back(url: str) -> RedirectResponse:
 
 
 # ---------------------------------------------------------------- status logic
-STATUSES = ["Needs review", "Ready", "Approved", "Sent", "Retake photo"]
+# Uploaded (read by the machine) -> Verified (a person checked every answer) -> Approved -> Sent.
+# Needs review = the machine found something a person must fix first. Nothing is sent automatically.
+STATUSES = ["Needs review", "Uploaded", "Verified", "Approved", "Sent", "Retake photo"]
 SENDABLE = ("Approved", "Sent")        # Sent = a resend
-PREVIEWABLE = ("Ready", "Approved", "Sent")
+PREVIEWABLE = ("Verified", "Approved", "Sent")
+
+
+def _user(request: Request | None) -> str:
+    return request.headers.get("x-remote-user", "local") if request else "system"
+
+
+def _drop(r: dict, *stages: str) -> None:
+    for st in stages:
+        r.pop(f"{st}_at", None)
+        r.pop(f"{st}_by", None)
 
 
 def refresh_status(r: dict) -> None:
-    """Recompute Needs review / Ready. Runs after every change to a sheet, so a
-    correction made after approval puts the report back to Ready for a fresh look."""
+    """Recompute Needs review / Uploaded after any change to what was read from the sheet.
+    It always clears Verified and Approved: changed answers need a fresh check."""
     if r["status"] in ("Retake photo", "Sent"):
         return
-    r.pop("approved_at", None)
-    r.pop("approved_by", None)
+    _drop(r, "verified", "approved")
     students = storage.load_students()
     problems = marking.unresolved_flags(r)
     sid = r.get("student_id")
@@ -121,7 +161,7 @@ def refresh_status(r: dict) -> None:
              and o["status"] != "Retake photo" for o in storage.list_results(r["test_id"])):
         problems.append("another sheet for this student and test")
     r["problems"] = problems
-    r["status"] = "Needs review" if problems else "Ready"
+    r["status"] = "Needs review" if problems else "Uploaded"
 
 
 # ---------------------------------------------------------------- dashboard
@@ -190,31 +230,119 @@ def scan_upload(request: Request, test_id: str = Form(...),
 
 
 # ---------------------------------------------------------------- review
+def _answer_grid(r: dict) -> list[dict]:
+    """Every question, per section, with what the reader saw and the current answer."""
+    out = []
+    for sec in settings.SECTIONS:
+        cells = []
+        for q in range(1, settings.QUESTIONS_PER_SECTION + 1):
+            qid = f"{sec['code']}{q}"
+            v = r["questions"].get(qid)
+            if v is None:
+                continue
+            if qid in r.get("overrides", {}):
+                cur, state = r["overrides"][qid] or "blank", "changed"
+            elif v["flagged"]:
+                cur = ""
+                state = {"multiple": "multiple", "ambiguous": "unclear"}.get(v["reason"], "unclear")
+            else:
+                cur, state = v["answer"] or "blank", ("blank" if v["answer"] is None else "ok")
+            cells.append({"qid": qid, "q": q, "cur": cur, "state": state, "reason": v["reason"],
+                          "fills": v.get("fills", {})})
+        out.append({"label": sec["label"], "code": sec["code"], "cells": cells})
+    return out
+
+
+def _parse_writing(raw) -> tuple[float | None, str | None]:
+    """'' -> not entered. Otherwise 0..WRITING marks, in steps of 0.5."""
+    raw = (raw or "").strip()
+    if not raw or not settings.WRITING:
+        return None, None
+    try:
+        val = float(raw)
+    except ValueError:
+        return None, "Writing mark must be a number."
+    top = settings.WRITING["marks"]
+    if not 0 <= val <= top or (val * 2) != int(val * 2):
+        return None, f"Writing mark must be between 0 and {top:g} (halves allowed)."
+    return val, None
+
+
+def _set_writing(r: dict, val: float | None, request: Request) -> bool:
+    """Store the Writing mark. A change after approval needs approving again. True if changed."""
+    if marking.writing_mark(r) == val:
+        return False
+    r["writing"] = val
+    if r["status"] == "Approved":
+        r["status"] = "Verified"
+        _drop(r, "approved")
+    audit(request, "writing", test=r["test_id"], upload=r["upload_id"], student=r.get("student_id"), mark=val)
+    return True
+
+
 @app.get("/review/{test_id}/{upload_id}", response_class=HTMLResponse)
-def review(request: Request, test_id: str, upload_id: str):
+def review(request: Request, test_id: str, upload_id: str, error: str | None = None):
     r = storage.load_result(test_id, upload_id)
-    flagged = {q: v for q, v in r["questions"].items() if v["flagged"]}
-    return render(request, "review.html", r=r, flagged=flagged,
-                  students=storage.load_students())
+    grid = _answer_grid(r)
+    counts = {st: sum(c["state"] == st for g in grid for c in g["cells"])
+              for st in ("ok", "blank", "multiple", "unclear", "changed")}
+    return render(request, "review.html", r=r, grid=grid, counts=counts, error=error,
+                  writing=marking.writing_mark(r), students=storage.load_students())
 
 
 @app.post("/review/{test_id}/{upload_id}")
 async def review_save(request: Request, test_id: str, upload_id: str):
     form = await request.form()
     r = storage.load_result(test_id, upload_id)
-    if sid := (form.get("student_id") or "").strip():
-        r["student_id"] = sid
-    for q in r["questions"]:
-        val = form.get(f"q_{q}")
-        if val is not None and val != "":
-            r["overrides"][q] = None if val == "blank" else val
     if r["status"] == "Sent":
         raise HTTPException(409, "Already sent - corrections after sending need a resend")
-    refresh_status(r)
+    before = (r.get("student_id"), dict(r.get("overrides", {})))
+    if sid := (form.get("student_id") or "").strip():
+        r["student_id"] = sid
+    for qid, v in r["questions"].items():
+        val = form.get(f"q_{qid}")
+        if val is None or val == "":          # not shown, or a flagged question left undecided
+            continue
+        new = None if val == "blank" else val
+        if new is not None and new not in settings.OPTIONS:
+            continue
+        if not v["flagged"] and new == v["answer"]:
+            r["overrides"].pop(qid, None)     # back to what the reader saw
+        else:
+            r["overrides"][qid] = new
+    writing, w_err = _parse_writing(form.get("writing"))
+    if (r.get("student_id"), r.get("overrides", {})) != before or r["status"] == "Retake photo":
+        refresh_status(r)                     # answers changed: any earlier check is void
+    if "writing" in form and not w_err:       # field absent = leave the mark alone
+        _set_writing(r, writing, request)
+    verify = form.get("action") == "verify"
+    if verify:
+        refresh_status(r)
+        if r["status"] == "Uploaded":
+            r["status"], r["verified_at"], r["verified_by"] = "Verified", storage.now_iso(), _user(request)
     storage.save_result(r)
-    audit(request, "review", test=test_id, upload=upload_id, student=r.get("student_id"),
-          overrides=r["overrides"], status=r["status"])
+    audit(request, "verify" if verify else "review", test=test_id, upload=upload_id,
+          student=r.get("student_id"), overrides=r["overrides"], status=r["status"])
+    if w_err:
+        return back(f"/review/{test_id}/{upload_id}?error=" + w_err.replace(" ", "+"))
+    if verify and r["status"] != "Verified":
+        return back(f"/review/{test_id}/{upload_id}?error=Not+verified:+fix+the+items+listed+first.")
     return back(f"/scan?test={test_id}")
+
+
+@app.post("/results/{test_id}/{upload_id}/writing")
+async def result_writing(request: Request, test_id: str, upload_id: str):
+    """Quick Writing entry from the Reports page."""
+    form = await request.form()
+    r = storage.load_result(test_id, upload_id)
+    if r["status"] == "Sent":
+        raise HTTPException(409, "Already sent")
+    val, err = _parse_writing(form.get("writing"))
+    if err:
+        raise HTTPException(400, err)
+    if _set_writing(r, val, request):
+        storage.save_result(r)
+    return back(f"/reports?test={test_id}")
 
 
 @app.post("/review/{test_id}/{upload_id}/discard")
@@ -251,7 +379,7 @@ def _clean_student(form, students: dict, student_id: str | None) -> tuple[dict, 
     def text(name: str, limit: int) -> str:
         return " ".join((form.get(name) or "").split())[:limit]  # trim, collapse spaces/newlines
 
-    s = {"student_id": student_id or text("student_id", 6), "name": text("name", 80),
+    s = {"student_id": student_id or text("student_id", 40), "name": text("name", 80),
          "parent_email": text("parent_email", 120).lower(), "batch": text("batch", 40),
          "parent_email_2": text("parent_email_2", 120).lower(),
          "opt_out": "yes" if form.get("opt_out") else ""}
@@ -344,28 +472,100 @@ def student_delete(request: Request, student_id: str):
     return back(f"/students?removed={student_id}")
 
 
+IMPORT_COLUMNS = ["student_id", "name", "parent_email", "parent_email_2", "batch", "opt_out"]
+
+
+@app.get("/students/import", response_class=HTMLResponse)
+def student_import_form(request: Request):
+    return render(request, "student_import.html", errors=[], done=None, columns=IMPORT_COLUMNS)
+
+
+@app.post("/students/import")
+def student_import(request: Request, file: UploadFile = File(...)):
+    """CSV -> add new students / update existing ones. All rows must be valid or nothing changes."""
+    raw = file.file.read(2 * 1024 * 1024 + 1)
+    errors: list[str] = []
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text, errors = "", ["Save the file as 'CSV UTF-8' and try again."]
+    if len(raw) > 2 * 1024 * 1024:
+        errors = ["File is larger than 2 MB."]
+    rows = list(csv.DictReader(io.StringIO(text))) if not errors else []
+    header = [h.strip().lower() for h in (rows[0].keys() if rows else [])]
+    if not errors and not {"name", "parent_email"} <= set(header):
+        errors = ["The first row must be the column names, including name and parent_email."]
+    added = updated = 0
+    with storage.students_lock:
+        students = storage.load_students()
+        staged = dict(students)
+        seen = set()
+        for n, row in enumerate(rows if not errors else [], start=2):
+            row = {(k or "").strip().lower(): (v or "") for k, v in row.items()}
+            if not any(v.strip() for v in row.values()):
+                continue  # blank line
+            sid = row.get("student_id", "").strip() or storage.next_student_id(staged)
+            row["student_id"] = sid
+            if row.get("opt_out", "").strip().lower() in ("", "no", "n", "false", "0"):
+                row.pop("opt_out", None)
+            existing = sid in students
+            s, errs = _clean_student(row, {k: v for k, v in staged.items() if k != sid}, None)
+            if sid in seen:
+                errs["student_id"] = f"{sid} appears twice in the file."
+            for field, msg in errs.items():
+                errors.append(f"Row {n} ({row.get('name', '').strip() or sid}): {msg}")
+            if not errs:
+                staged[sid] = s
+                seen.add(sid)
+                added += not existing
+                updated += existing
+        if rows and not errors:
+            storage.save_students(staged)
+    if errors or not rows:
+        return render_status(request, "student_import.html", 400, columns=IMPORT_COLUMNS, done=None,
+                             errors=errors or ["The file has no student rows."])
+    audit(request, "student-import", added=added, updated=updated)
+    return render(request, "student_import.html", errors=[], columns=IMPORT_COLUMNS,
+                  done={"added": added, "updated": updated})
+
+
 @app.get("/students/{student_id}", response_class=HTMLResponse)
 def student_profile(request: Request, student_id: str):
     s = storage.load_students().get(student_id)
     if not s:
         raise HTTPException(404)
     results = [r for r in storage.results_for_student(student_id) if r["status"] != "Retake photo"]
-    unsent = sum(r["status"] in ("Ready", "Needs review", "Approved") for r in results)
-    return render(request, "student.html", s=s, progress=marking.progress(student_id),
-                  n_results=len(results), n_unsent=unsent)
+    unsent = sum(r["status"] not in ("Sent",) for r in results)
+    prog = marking.progress(student_id)
+    sat = [p for p in prog if p["total"] is not None]
+    series = [(sec["label"], sec["marks"], [p["sections"].get(sec["code"]) for p in prog])
+              for sec in settings.SECTIONS]
+    if settings.WRITING:
+        series.append((settings.WRITING["label"], settings.WRITING["marks"], [p["writing"] for p in prog]))
+    section_charts = [{"label": label, "marks": top, "latest": next((v for v in reversed(vals) if v is not None), None),
+                       "svg": charts.line_chart([(p["title"], v) for p, v in zip(prog, vals)], top)}
+                      for label, top, vals in series] if len(sat) >= 1 else []
+    return render(request, "student.html", s=s, progress=prog, n_results=len(results), n_unsent=unsent,
+                  max_total=settings.max_total(), section_charts=section_charts,
+                  total_chart=charts.line_chart([(p["title"], p["total"]) for p in prog], settings.max_total()),
+                  recurring=marking.recurring_weaknesses(prog), skills=marking.skill_summary(prog))
 
 
 # ---------------------------------------------------------------- reports
 @app.get("/reports", response_class=HTMLResponse)
 def reports(request: Request, test: str | None = None):
     keys = storage.load_keys()
-    rows = [r for r in storage.list_results(test) if r["status"] in PREVIEWABLE] if test else []
+    results = storage.list_results(test) if test else []
+    rows = [r for r in results if r["status"] in PREVIEWABLE]
     order = {s: i for i, s in enumerate(STATUSES)}
     rows.sort(key=lambda r: (order[r["status"]], r.get("student_id") or ""))
+    for r in rows:
+        r["writing_mark"] = marking.writing_mark(r)
     n = {st: sum(r["status"] == st for r in rows) for st in PREVIEWABLE}
+    n["approvable"] = sum(r["status"] == "Verified" and not marking.needs_writing(r) for r in rows)
+    n["to_verify"] = sum(r["status"] in ("Needs review", "Uploaded") for r in results)
     return render(request, "reports.html", keys=keys, test=test, rows=rows, n=n,
-                  students=storage.load_students(),
-                  mail_ok=bool(settings.GMAIL_ADDRESS and settings.GMAIL_APP_PASSWORD))
+                  students=storage.load_students(), mail_ok=settings.mail_configured())
 
 
 def _report_pdf(r: dict) -> Path:
@@ -392,20 +592,61 @@ def report_email_preview(test_id: str, upload_id: str):
                                          storage.next_mock(test_id), static_url("logo.jpg")))
 
 
+@app.get("/reports/{test_id}/{upload_id}/corrections.pdf")
+def report_corrections(test_id: str, upload_id: str):
+    r = storage.load_result(test_id, upload_id)
+    if r["status"] not in PREVIEWABLE:
+        raise HTTPException(400, "Verify the sheet first")
+    return FileResponse(_corrections_pdf(r), media_type="application/pdf",
+                        headers={"Cache-Control": "no-store"})
+
+
+def _corrections_pdf(r: dict) -> Path:
+    return corrections.build_corrections(
+        r, settings.REPORT_DIR / r["test_id"] / f"{r['student_id']}-corrections.pdf")
+
+
+def _safe_name(text: str) -> str:
+    name = "".join(c for c in text if c.isalnum() or c in " -_().")
+    return re.sub(r"\.{2,}", ".", name).strip(" .") or "student"
+
+
+@app.get("/reports/{test_id}/download.zip")
+def report_zip(request: Request, test_id: str):
+    """Every checked report + correction sheet for one mock, in one download."""
+    key = storage.load_key(test_id)
+    students = storage.load_students()
+    buf = io.BytesIO()
+    n = 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for r in storage.list_results(test_id):
+            if r["status"] not in PREVIEWABLE:
+                continue
+            who = _safe_name(f"{students.get(r['student_id'], {}).get('name', 'Unknown')} ({r['student_id']})")
+            z.write(_report_pdf(r), f"{who} - {key['title']} report.pdf")
+            z.write(_corrections_pdf(r), f"{who} - {key['title']} corrections.pdf")
+            n += 1
+    if not n:
+        raise HTTPException(404, "No verified sheets for this mock yet")
+    audit(request, "download-zip", test=test_id, count=n)
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{_safe_name(key["title"])} reports.zip"'})
+
+
 @app.post("/reports/{test_id}/{upload_id}/approve")
 def report_approve(request: Request, test_id: str, upload_id: str, undo: str | None = Form(None)):
     r = storage.load_result(test_id, upload_id)
     if undo:
         if r["status"] != "Approved":
             raise HTTPException(409, "Only an approved report can be un-approved")
-        r["status"] = "Ready"
-        r.pop("approved_at", None), r.pop("approved_by", None)
+        r["status"] = "Verified"
+        _drop(r, "approved")
     else:
-        if r["status"] != "Ready":
-            raise HTTPException(409, f"Only a Ready report can be approved (this one is {r['status']})")
-        r["status"] = "Approved"
-        r["approved_at"] = storage.now_iso()
-        r["approved_by"] = request.headers.get("x-remote-user", "local")
+        if r["status"] != "Verified":
+            raise HTTPException(409, f"Only a Verified report can be approved (this one is {r['status']})")
+        if marking.needs_writing(r):
+            raise HTTPException(409, "Enter the Writing mark before approving")
+        r["status"], r["approved_at"], r["approved_by"] = "Approved", storage.now_iso(), _user(request)
     storage.save_result(r)
     audit(request, "unapprove" if undo else "approve", test=test_id, upload=upload_id,
           student=r.get("student_id"))
@@ -414,15 +655,18 @@ def report_approve(request: Request, test_id: str, upload_id: str, undo: str | N
 
 @app.post("/reports/{test_id}/approve-all")
 def report_approve_all(request: Request, test_id: str):
-    done = []
+    done, skipped = [], 0
     for r in storage.list_results(test_id):
-        if r["status"] == "Ready":
-            r["status"], r["approved_at"] = "Approved", storage.now_iso()
-            r["approved_by"] = request.headers.get("x-remote-user", "local")
-            storage.save_result(r)
-            done.append(r["upload_id"])
-    audit(request, "approve-all", test=test_id, count=len(done))
-    return back(f"/reports?test={test_id}&approved={len(done)}")
+        if r["status"] != "Verified":
+            continue
+        if marking.needs_writing(r):
+            skipped += 1
+            continue
+        r["status"], r["approved_at"], r["approved_by"] = "Approved", storage.now_iso(), _user(request)
+        storage.save_result(r)
+        done.append(r["upload_id"])
+    audit(request, "approve-all", test=test_id, count=len(done), skipped_no_writing=skipped)
+    return back(f"/reports?test={test_id}&approved={len(done)}&skipped={skipped}")
 
 
 def _send(r: dict, students: dict, request: Request | None) -> None:
@@ -481,7 +725,7 @@ def _send_all_job(test_id: str, user: str) -> None:
 
 @app.post("/reports/{test_id}/send-all")
 def report_send_all(request: Request, test_id: str, tasks: BackgroundTasks):
-    if not (settings.GMAIL_ADDRESS and settings.GMAIL_APP_PASSWORD):
+    if not settings.mail_configured():
         raise HTTPException(503, "Email not set up")
     audit(request, "send-all", test=test_id)
     tasks.add_task(_send_all_job, test_id, request.headers.get("x-remote-user", "local"))
@@ -492,7 +736,7 @@ def report_send_all(request: Request, test_id: str, tasks: BackgroundTasks):
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request):
     return render(request, "settings.html",
-                  mail_ok=bool(settings.GMAIL_ADDRESS and settings.GMAIL_APP_PASSWORD),
+                  mail_ok=settings.mail_configured(),
                   redirect=settings.redirect_address())
 
 
