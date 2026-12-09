@@ -165,7 +165,8 @@ def _multipart(data: dict | None, files: dict) -> tuple[bytes, str]:
     out = b""
     for k, v in (data or {}).items():
         out += (f"--{boundary}{crlf}Content-Disposition: form-data; name=\"{k}\"{crlf}{crlf}{v}{crlf}").encode()
-    for k, (filename, content, ctype) in files.items():
+    parts = [(k, one) for k, f in files.items() for one in (f if isinstance(f, list) else [f])]
+    for k, (filename, content, ctype) in parts:  # a list = several files in one field
         out += (f"--{boundary}{crlf}Content-Disposition: form-data; name=\"{k}\"; filename=\"{filename}\"{crlf}"
                 f"Content-Type: {ctype}{crlf}{crlf}").encode() + content + crlf.encode()
     return out + f"--{boundary}--{crlf}".encode(), f"multipart/form-data; boundary={boundary}"
@@ -174,7 +175,7 @@ def _multipart(data: dict | None, files: dict) -> tuple[bytes, str]:
 def call(app, method: str, url: str, data: dict | None = None, origin: str | None = "http://testserver",
          files: dict | None = None, user: str | None = None) -> Response:
     """Run one request through the ASGI app in-process (stdlib only; background tasks finish first).
-    files: {"field": (filename, bytes, content_type)} sends multipart/form-data."""
+    files: {"field": (filename, bytes, content_type) or a list of them} sends multipart/form-data."""
     parts = urlsplit(url)
     if files:
         body, ctype = _multipart(data, files)

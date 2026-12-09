@@ -195,6 +195,14 @@ def scan_upload(request: Request, test_id: str = Form(...),
     # never blocks other tutors' requests.
     if test_id not in storage.load_keys():
         raise HTTPException(400, "Unknown test")
+    bad = []
+    for photo in photos:  # check every file first: one wrong file refuses the batch, nothing is saved
+        head = photo.file.read(16)
+        photo.file.seek(0)
+        if not image_io.allowed(photo.filename, head):
+            bad.append(photo.filename or "(no name)")
+    if bad:
+        raise HTTPException(415, f"{image_io.ONLY} Not uploaded: {', '.join(bad)}. Nothing was saved.")
     up_dir = settings.UPLOAD_DIR / test_id
     up_dir.mkdir(parents=True, exist_ok=True)
 

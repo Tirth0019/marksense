@@ -113,6 +113,59 @@ class SheetRoutesTest(unittest.TestCase):
         self.assertEqual(call(app.app, "GET", "/students/999999/sheet.pdf").status, 404)
 
 
+class UploadTypeTest(unittest.TestCase):
+    """Only JPEG and PNG photos, checked by content as well as name; one bad file refuses the batch."""
+    def setUp(self):
+        support.reset()
+        support.make_key("mock_test_1", "2026-12-20", title="Mock 1")
+
+    @staticmethod
+    def image(fmt: str) -> bytes:
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (60, 40), "white").save(buf, fmt)
+        return buf.getvalue()
+
+    def post(self, photos):
+        return call(app.app, "POST", "/scan", {"test_id": "mock_test_1"}, files={"photos": photos})
+
+    def test_jpeg_and_png_are_accepted(self):
+        for name, fmt, ctype in (("a.jpg", "JPEG", "image/jpeg"), ("b.JPEG", "JPEG", "image/jpeg"),
+                                 ("c.png", "PNG", "image/png")):
+            with self.subTest(name):
+                self.assertEqual(self.post((name, self.image(fmt), ctype)).status, 303)
+        self.assertEqual(len(storage.list_results("mock_test_1")), 3)  # saved (as "Retake photo": no sheet in them)
+
+    def test_other_types_are_refused(self):
+        cases = [("a.gif", self.image("GIF"), "image/gif"),
+                 ("b.webp", self.image("WEBP"), "image/webp"),
+                 ("c.heic", b"\x00\x00\x00\x18ftypheic" + b"\x00" * 40, "image/heic"),
+                 ("d.pdf", b"%PDF-1.4 not a photo", "application/pdf"),
+                 ("e.jpg", self.image("GIF"), "image/jpeg"),         # renamed: content is GIF
+                 ("f.png", b"<svg xmlns='http://www.w3.org/2000/svg'/>", "image/png"),
+                 ("g.html", self.image("JPEG"), "image/jpeg")]       # real JPEG, wrong name
+        for case in cases:
+            with self.subTest(case[0]):
+                res = self.post(case)
+                self.assertEqual(res.status, 415)
+                self.assertIn("Only JPEG and PNG", res.body.decode())
+        self.assertEqual(storage.list_results("mock_test_1"), [])
+        self.assertFalse(any((settings.UPLOAD_DIR / "mock_test_1").glob("*")))
+
+    def test_one_bad_file_refuses_the_whole_batch(self):
+        res = self.post([("ok.jpg", self.image("JPEG"), "image/jpeg"),
+                              ("bad.gif", self.image("GIF"), "image/gif")])
+        self.assertEqual(res.status, 415)
+        self.assertIn("bad.gif", res.body.decode())
+        self.assertNotIn("ok.jpg", res.body.decode())
+        self.assertEqual(storage.list_results("mock_test_1"), [])
+
+    def test_scan_page_asks_for_jpeg_or_png(self):
+        html = call(app.app, "GET", "/scan?test=mock_test_1").body.decode()
+        self.assertIn('accept="image/jpeg,image/png,.jpg,.jpeg,.png"', html)
+
+
 class ApprovedFlowTest(unittest.TestCase):
     """Uploaded -> Verified (a person) -> Approved (needs Writing) -> Sent. Only Approved is emailed."""
 

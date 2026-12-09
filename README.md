@@ -9,7 +9,7 @@ Mock-test OMR marking and parent reports: phone photo → marked sheet → PDF r
 | Language | Python 3.12 (dev and server) | OpenCV, PDF and email all mature in one language |
 | Web | FastAPI + Jinja2 templates, plain CSS | Server-rendered pages, no JS build step, works on a phone browser |
 | Vision | OpenCV (headless on server) + NumPy | Corner detection, perspective warp, bubble fill ratio |
-| Photos | Pillow + pillow-heif | iPhone HEIC, EXIF rotation, resizing |
+| Photos | Pillow | JPEG/PNG only (checked by content), EXIF rotation, resizing |
 | PDF | ReportLab (sheet + report), Matplotlib (progress chart) | Exact mm control for the printed sheet |
 | Storage | JSON + CSV files under `data/` | ~1,000 small files at this scale; one `tar` command backs it all up |
 | Email | Gmail SMTP + app password | Sends from the client's own address |
@@ -22,7 +22,7 @@ app.py            web routes: dashboard, scan, review, students, reports, settin
 settings.py       branding, test shape, reader thresholds; secrets from env only
 layout.py         sheet geometry in mm, shared by make_sheet.py and omr_reader.py
 make_sheet.py     draws omr_sheet.pdf (and pre-filled test sheets)
-image_io.py       HEIC → JPEG, EXIF rotation, resize
+image_io.py       JPEG/PNG check, EXIF rotation, resize
 omr_reader.py     find corners → warp → fill ratios → answer / blank / FLAGGED
 marking.py        scores, skill gaps, progress across mocks
 parent_reports.py exporter (checked sheets -> her responses format) + whole-mock report builds

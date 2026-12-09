@@ -1,6 +1,7 @@
 """Normalise phone photos before the reader sees them (plan step 2.5).
 
-- iPhone HEIC/HEIF -> JPEG (OpenCV cannot read HEIC)
+- only JPEG and PNG are accepted, checked by the file's content, not its name
+  (iPhones convert HEIC to JPEG themselves when the upload asks for JPEG/PNG)
 - apply EXIF rotation (phones store portrait photos sideways + a flag)
 - shrink to MAX_LONG_SIDE so reading stays fast
 """
@@ -10,20 +11,22 @@ from PIL import Image, ImageOps
 
 import settings
 
-try:
-    from pillow_heif import register_heif_opener
-    register_heif_opener()
-except ImportError:  # still works for JPG/PNG
-    pass
+ALLOWED = {".jpg", ".jpeg", ".png"}
+SIGNATURES = {"JPEG": b"\xff\xd8\xff", "PNG": b"\x89PNG\r\n\x1a\n"}
+ONLY = "Only JPEG and PNG photos can be uploaded."
 
-ALLOWED = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"}
+
+def allowed(filename: str, head: bytes) -> bool:
+    """True when the name ends .jpg/.jpeg/.png and the first bytes really are JPEG or PNG."""
+    return (Path(filename or "").suffix.lower() in ALLOWED
+            and any(head.startswith(sig) for sig in SIGNATURES.values()))
 
 
 def normalise(src: Path, dst_dir: Path) -> Path:
     """Return path to a JPEG the reader can open."""
     if src.suffix.lower() not in ALLOWED:
-        raise ValueError(f"Unsupported file type: {src.suffix}")
-    img = Image.open(src)
+        raise ValueError(f"{ONLY} Got {src.suffix or 'no extension'}.")
+    img = Image.open(src, formats=tuple(SIGNATURES))  # Pillow refuses anything else
     img = ImageOps.exif_transpose(img).convert("RGB")
     long_side = max(img.size)
     if long_side > settings.MAX_LONG_SIDE:

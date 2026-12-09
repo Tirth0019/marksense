@@ -42,8 +42,8 @@
   });
 
   function shrink(file) {
-    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || !window.URL || !document.createElement("canvas").toBlob) {
-      return Promise.resolve(file);  // HEIC etc. goes up untouched; the server converts it
+    if (!window.URL || !document.createElement("canvas").toBlob) {
+      return Promise.resolve(file);  // old browser: send as-is (the server still checks the type)
     }
     return new Promise(function (resolve) {
       var url = URL.createObjectURL(file);
@@ -70,11 +70,19 @@
 
   function say(msg) { if (status) status.textContent = msg; }
 
+  function isPhoto(file) {  // JPEG or PNG only, same rule as the server (image_io.allowed)
+    return /^image\/(jpeg|png)$/.test(file.type) && /\.(jpe?g|png)$/i.test(file.name);
+  }
+
   form.addEventListener("submit", function (e) {
     if (!input.files.length) return;
     e.preventDefault();
-    button.disabled = true;
     var files = Array.prototype.slice.call(input.files), out = [], i = 0;
+    var bad = files.filter(function (f) { return !isPhoto(f); }).map(function (f) { return f.name; });
+    if (bad.length) {
+      return say("Only JPEG and PNG photos can be uploaded. Remove: " + bad.join(", ") + ". Nothing was uploaded.");
+    }
+    button.disabled = true;
 
     (function next() {  // one at a time keeps memory low on older phones
       if (i < files.length) {
