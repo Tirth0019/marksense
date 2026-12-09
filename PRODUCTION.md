@@ -46,16 +46,21 @@ python3 tools/validate_keys.py                     # must say "All keys valid"
 
 ## 3. Server (Day 2, about 3 hours)
 
-AWS Lightsail or a DigitalOcean droplet, **Sydney**, Ubuntu 24.04, 2 GB RAM, in **her** account.
+DigitalOcean droplet, **Sydney**, Ubuntu 24.04 (stay on 24.04: ignore the `do-release-upgrade` offer).
+Live: `170.64.218.72` (1 GB RAM + 2 GB swap, $6/month). Your laptop: `ssh marksense`
+(key `~/.ssh/marksense_ed25519`). If swap is busy on mock day, resize the droplet to 2 GB (same IP).
 
 ```bash
 # from your laptop
-ssh-copy-id root@SERVER
-scp deploy/server_setup.sh root@SERVER:
-ssh root@SERVER 'bash server_setup.sh git@github.com:YOU/marksense.git'
+scp deploy/server_setup.sh marksense:
+ssh marksense 'bash server_setup.sh git@github.com:Tirth0019/marksense.git'   # stops, prints a deploy key
+#   add it read-only: gh repo deploy-key add key.pub --repo Tirth0019/marksense --title marksense-droplet
+ssh marksense 'bash server_setup.sh git@github.com:Tirth0019/marksense.git'   # run again: installs
 ```
-The script locks SSH to keys only, turns on the firewall and automatic security updates, sets the
-timezone to Perth, installs the app as a systemd service and adds the nightly backup cron job.
+The script adds 2 GB swap, locks SSH to keys only, turns on the firewall and automatic security
+updates, installs Caddy from its official repo, clones the private repo with a read-only deploy key
+(as the `marksense` user), sets the timezone to Perth, installs the app as a systemd service and
+adds the nightly backup cron job. It is safe to re-run.
 
 Then:
 - [ ] `/etc/marksense.env`: fill in the password, `PUBLIC_HOST`, and set `DEV_EMAIL` to your own address.

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Nightly backup (plan step 2.6). Cron, as root:
-#   0 2 * * * /opt/marksense/deploy/backup.sh >> /var/log/marksense-backup.log 2>&1
-# Restore:
-#   mkdir /tmp/restore && tar xzf /backups/marksense-YYYY-MM-DD.tar.gz -C /tmp/restore
+# Nightly backup (plan step 2.6). cron: /etc/cron.d/marksense-backup (02:00 Perth).
+# Restore: tar xzf /backups/marksense-DATE.tar.gz -C /opt/marksense && systemctl restart marksense
 set -euo pipefail
+cd /opt/marksense
+# only what exists: a new server has no students.csv until the first student is added
+items=()
+for p in data students.csv answer_keys skills.json static/logo.jpg; do [ -e "$p" ] && items+=("$p"); done
 mkdir -p /backups
-tar czf "/backups/marksense-$(date +%F).tar.gz" -C /opt/marksense data students.csv answer_keys skills.json static/logo.jpg
+tar czf "/backups/marksense-$(date +%F).tar.gz" "${items[@]}"
 find /backups -name 'marksense-*.tar.gz' -mtime +14 -delete
-echo "$(date -Is) backup ok"
+echo "$(date -Is) backup ok (${items[*]})"
