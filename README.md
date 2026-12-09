@@ -66,8 +66,9 @@ Scoring: each section's marks and the hand-entered Writing mark come from `setti
 (`SECTIONS[*]["marks"]`, `WRITING`), so the 400 split is a settings change. Answer keys come from her
 question bank via `tools/import_bank.py` (see PRODUCTION.md §2).
 
-Email wording lives in `settings.py` (`EMAIL_SIGN_OFF`, `ENROL_URL`, `OFFER_TEXT`); the last two are
-placeholders and `go_live_check.py` fails until they are replaced.
+The email sign-off is `EMAIL_SIGN_OFF` in `settings.py`. The enrolment link and offer line come from
+`ENROL_URL` and `OFFER_TEXT` in `/etc/marksense.env` (restart to apply); empty leaves the line and the
+"Book the next mock" button out of the email.
 
 Email (Brevo SMTP relay, port 587 + STARTTLS): `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`,
 `MAIL_FROM_NAME`, `REPLY_TO`, `DEV_EMAIL`. `SERVICE_MODE` = `active` | `readonly` | `paused`.

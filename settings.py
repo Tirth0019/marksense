@@ -136,12 +136,12 @@ LIVE_FILE = DATA_DIR / "live_mode.json"
 
 
 # --- Parent email content -----------------------------------------------------
-# PLACEHOLDERS until the client sends the real wording and link.
-# go_live_check.py FAILS while either still contains "PLACEHOLDER".
+# ENROL_URL and OFFER_TEXT come from /etc/marksense.env (restart to apply). Empty leaves that line,
+# and the "Book the next mock" button, out of the email. go_live_check.py FAILS if either says PLACEHOLDER.
 EMAIL_SIGN_OFF = f"The {CENTRE_NAME} team"
-ENROL_URL = "https://strivetothrive.com.au/PLACEHOLDER-enrol"
+ENROL_URL = os.environ.get("ENROL_URL", "").strip()
 ENROL_BUTTON = "Book the next mock"
-OFFER_TEXT = "PLACEHOLDER: the client's offer for the next mock goes here."
+OFFER_TEXT = os.environ.get("OFFER_TEXT", "").strip()
 
 
 def live_state() -> dict:

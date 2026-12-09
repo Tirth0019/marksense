@@ -36,7 +36,25 @@ class EmailTest(unittest.TestCase):
             self.assertIn("Sunday 14 February 2027", body)                 # next mock date
             self.assertIn(f"The {settings.CENTRE_NAME} team", body)        # sign-off
             self.assertIn("Unsubscribe", body)
-        self.assertIn(settings.ENROL_URL, text)
+
+    def test_offer_and_enrol_link_appear_when_set(self):
+        url, offer = "https://example.test/enrol", "Book by 1 February for 10% off."
+        with mock.patch.object(settings, "OFFER_TEXT", offer), mock.patch.object(settings, "ENROL_URL", url):
+            msg, _ = self.build()
+        text = msg.get_body(("plain",)).get_content()
+        html = msg.get_body(("html",)).get_content()
+        self.assertIn(url, text)
+        self.assertIn(offer, text)
+        self.assertIn(f'href="{url}"', html)
+        self.assertIn(settings.ENROL_BUTTON, html)
+
+    def test_defaults_leave_offer_and_button_out(self):
+        self.assertEqual((settings.ENROL_URL, settings.OFFER_TEXT), ("", ""))
+        msg, _ = self.build()
+        for body in (msg.get_body(("plain",)).get_content(), msg.get_body(("html",)).get_content()):
+            self.assertNotIn("PLACEHOLDER", body)
+            self.assertNotIn(settings.ENROL_BUTTON, body)
+            self.assertIn("Sunday 14 February 2027", body)                 # the date block stays
 
     def test_test_mode_redirects_and_names_both_parents(self):
         msg, to = self.build()

@@ -78,7 +78,7 @@ check("no demo data", not demo, "remove demo students/results (seed_demo.py outp
 # Email + ops
 placeholders = [n for n in ("ENROL_URL", "OFFER_TEXT") if "PLACEHOLDER" in getattr(settings, n)]
 check("email wording from the client", not placeholders,
-      f"replace the placeholder {', '.join(placeholders)} in settings.py (or set it to \"\" to leave it out)")
+      f"replace the placeholder {', '.join(placeholders)} in /etc/marksense.env (or leave it empty)")
 check("email login set (Brevo SMTP)", settings.mail_configured(),
       "set SMTP_USERNAME, SMTP_PASSWORD and MAIL_FROM in /etc/marksense.env")
 check("service mode active", settings.SERVICE_MODE == "active",
