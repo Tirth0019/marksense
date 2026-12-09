@@ -158,8 +158,10 @@ Keep the paper sheets for at least 4 weeks. They are the evidence if a parent di
 ## 6. Go-live gate (all must be true)
 
 - [ ] `tools/compare_to_pattern.py` reports **zero silent errors** on her 5 sample sheets plus your 10 hard photos.
-- [ ] `tools/go_live_check.py` reports no FAIL (this includes replacing the placeholder `ENROL_URL` and
-      `OFFER_TEXT` in `settings.py` with her wording, or setting them to `""`).
+- [ ] `tools/go_live_check.py` reports no FAIL.
+- [x] Email offer line and "Book the next mock" button left out (v0.5.2): `ENROL_URL` / `OFFER_TEXT` are empty.
+      If she sends her link and offer, add `ENROL_URL=...` and `OFFER_TEXT="..."` (quoted) to
+      `/etc/marksense.env` and `sudo systemctl restart marksense`. No release needed.
 - [ ] Tested on real phones: print `tools/make_patterns.py` sheets, fill them, photograph with an iPhone
       and an Android, upload **from the phone**, and `compare_to_pattern.py` prints PASS. Check the
       review page with a real scan on a phone.

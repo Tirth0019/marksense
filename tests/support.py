@@ -21,7 +21,8 @@ atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 os.environ.update(MARKSENSE_DATA_DIR=str(TMP / "data"), SEND_ALL_TO="", DEV_EMAIL="dev@test.local",
                   SMTP_HOST="smtp.test.local", SMTP_PORT="587", SMTP_USERNAME="", SMTP_PASSWORD="",
                   MAIL_FROM="centre@test.local", MAIL_FROM_NAME="Test Centre", REPLY_TO="office@test.local",
-                  SERVICE_MODE="active", SERVICE_CONTACT="", PUBLIC_HOST="")
+                  SERVICE_MODE="active", SERVICE_CONTACT="", PUBLIC_HOST="",
+                  ENROL_URL="", OFFER_TEXT="")
 
 import settings  # noqa: E402
 
