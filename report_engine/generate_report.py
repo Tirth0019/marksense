@@ -574,7 +574,7 @@ def page_two(p, a, inp):
             ty_ -= 10
         ty_ -= 3
     if shown < len(big):
-        p.txt(f'+ {len(big) - shown} more topics (see the tutor dashboard)', x2 + 9, 42, 7, MUTED)
+        p.txt(f'+ {len(big) - shown} more topics not shown', x2 + 9, 42, 7, MUTED)
     c.showPage()
 
 

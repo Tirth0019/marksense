@@ -89,8 +89,10 @@ Then:
       `GO_LIVE_USERS` (default `shivanshi`) = the logins that see the "Start emailing parents" switch.
 - [x] `/etc/marksense.env` switched to Brevo variables (v0.3.0): `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`,
       `MAIL_FROM`, `MAIL_FROM_NAME`, `REPLY_TO`, `SERVICE_MODE=active`, `SERVICE_CONTACT`.
-- [ ] Add `SMTP_USERNAME` / `SMTP_PASSWORD` (Brevo → SMTP & API → SMTP key) once her Brevo account and
-      domain authentication (SPF/DKIM for strivetothrive.com.au) are done, then `systemctl restart marksense`.
+- [x] `SMTP_USERNAME` / `SMTP_PASSWORD` added 2026-12-09; SMTP login tested OK. **`SMTP_PORT=2525`**: DigitalOcean
+      blocks outgoing 587 and 465 (connections time out), Brevo's 2525 works with STARTTLS.
+      Her key was shared over WhatsApp: ask her to make a fresh Brevo SMTP key after the 20th and delete the old one.
+- [ ] One test email in test mode: SPF, DKIM and DMARC PASS in Gmail "Show original", lands in the inbox, PDF attached.
 - [x] Her DNS: **A record** `marks` → `170.64.218.72` (live; Let's Encrypt certificate issued, auto-renews).
 - [x] `/etc/caddy/Caddyfile` from `deploy/Caddyfile` with an `admin` login. The password is on the server
       only: `ssh marksense cat /root/marksense-logins.txt`.
