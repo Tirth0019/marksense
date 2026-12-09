@@ -10,7 +10,11 @@
 {% endfor %}
 <div class="page-head">
   <div><h1>Dashboard</h1><p>{{ keys|length }} tests · {{ ns.total }} sheets scanned</p></div>
-  <a class="btn" href="/scan">Scan sheets</a>
+  <div class="row-actions head-actions">
+    <a class="btn secondary" href="/sheets/blank.pdf" target="_blank" title="One blank answer sheet: print as many copies as you need, at 100%">Print blank sheets</a>
+    <a class="btn secondary" href="/guide.pdf" target="_blank">Mock-day guide</a>
+    <a class="btn" href="/scan">Scan sheets</a>
+  </div>
 </div>
 
 <div class="stats">

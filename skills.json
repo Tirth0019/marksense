@@ -6,5 +6,17 @@
   "Comparing & combining texts": "DRAFT: Make a quick two-column note for each text, then look for what is the same and what is different.",
   "Main idea & theme": "DRAFT: After each paragraph, write a five-word summary. The main idea is what all the summaries share.",
   "Vocabulary in context": "DRAFT: Cover the word, read the whole sentence, and guess a word that fits. Choose the option closest to your guess.",
-  "Apply to a new situation": "DRAFT: State the rule or idea from the text in your own words first, then test each option against it."
+  "Apply to a new situation": "DRAFT: State the rule or idea from the text in your own words first, then test each option against it.",
+  "Multi-step reasoning": "DRAFT: Write each step on its own line and check the answer to one step before using it in the next.",
+  "Deduce from clues": "DRAFT: List every clue, then cross out options one clue at a time. The answer must fit all the clues, not just one.",
+  "Compute accurately": "DRAFT: Estimate the answer first, then work it out neatly and check it is close to your estimate.",
+  "Interpret data or diagram": "DRAFT: Read the title, labels and units before the numbers. Find exactly which part of the table or diagram the question is about.",
+  "Model a word problem": "DRAFT: Underline what you are asked to find, then turn the words into a number sentence before working anything out.",
+  "Evaluate statements": "DRAFT: Test each statement on its own against the information. One counter-example is enough to show a statement is false.",
+  "Visualise spatially": "DRAFT: Sketch the shape or move it step by step on paper rather than turning it in your head.",
+  "Track several things at once": "DRAFT: Follow one feature at a time (shape, colour, position, number) across the whole pattern, then put them together.",
+  "Different speeds or directions": "DRAFT: Track each moving part separately: how far it moves each step and which way. Parts may move at different speeds.",
+  "Use rows and columns together": "DRAFT: Find the rule across a row, then check it down a column. The missing piece must follow both.",
+  "Count or compare, don't just look": "DRAFT: Count sides, dots or lines in each picture and write the numbers down. The pattern is often in the numbers.",
+  "Spot one clear change": "DRAFT: Compare two neighbouring pictures and name the one thing that changed, then check the same change happens every time."
 }

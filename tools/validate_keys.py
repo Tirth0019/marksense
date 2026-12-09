@@ -3,7 +3,7 @@
 - each section has exactly QUESTIONS_PER_SECTION questions, numbered 1..N
 - every answer is one of settings.OPTIONS
 - every question has a skill, and the skill is in skills.json (catches "Inference ")
-- every test has a date, and dates are unique
+- dates are unique; a mock with no date yet is a warning (mocks are then ordered by number)
 - optional bank metadata (difficulty, steps) is a whole number
 - a section with no paper mapped is a warning, not an error (it shows "not marked")
 
@@ -26,10 +26,11 @@ def validate(warns: list[str] | None = None) -> list[str]:
     dates = {}
     for tid, k in keys.items():
         if not k.get("date"):
-            errs.append(f"{tid}: missing date")
+            warns.append(f"{tid}: no date yet (mocks are ordered by number)")
         elif k["date"] in dates:
             errs.append(f"{tid}: same date as {dates[k['date']]}")
-        dates[k.get("date")] = tid
+        else:
+            dates[k["date"]] = tid
         for sec in settings.SECTIONS:
             items = k["sections"].get(sec["code"], [])
             if not items:

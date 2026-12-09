@@ -3,8 +3,8 @@
 Settings: SMTP_HOST / SMTP_PORT (587 = STARTTLS), SMTP_USERNAME, SMTP_PASSWORD,
 MAIL_FROM (a sender verified in Brevo), MAIL_FROM_NAME, REPLY_TO.
 
-Test mode is the default: unless SEND_ALL_TO=OFF, every email goes to the
-redirect address, never to a parent.
+Test mode is the default: until "Start emailing parents" is switched on (Settings page),
+every email goes to the test address, never to a parent.
 
 Each email is multipart: a plain-text version (old mail apps, screen readers)
 and an HTML version with the logo embedded (cid:), so it shows without
@@ -104,6 +104,8 @@ def build_message(to_addrs: list[str], student_name: str, test_title: str, pdf: 
                   next_mock: dict | None = None) -> tuple[EmailMessage, list[str]]:
     """The full email, and the addresses it will really go to (test mode redirects)."""
     redirect = settings.redirect_address()
+    if redirect == "":
+        raise MailNotConfigured("test mode, but no DEV_EMAIL / SEND_ALL_TO to send test mail to")
     actual_to = [redirect] if redirect else list(to_addrs)
 
     msg = EmailMessage()

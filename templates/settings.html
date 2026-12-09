@@ -2,8 +2,44 @@
 {% block title %}Settings{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Settings</h1><p>Read-only. Change these in <code>settings.py</code> or the server's environment.</p></div>
+  <div><h1>Settings</h1><p>Read-only, except the parent-email switch. Change the rest in <code>settings.py</code> or the server's environment.</p></div>
 </div>
+{% set qp = request.query_params %}
+{% if error %}<div class="notice warn" role="alert">{{ error }}</div>{% endif %}
+{% if qp.get("live") == "on" %}<div class="notice ok" role="status">Parent emails are on. Approved reports now go to parents when you press Send or Email approved.</div>{% endif %}
+{% if qp.get("live") == "off" %}<div class="notice info" role="status">Parent emails are off. Email goes to the test address again.</div>{% endif %}
+
+<div class="card golive">
+  <div class="card-body">
+    <div class="golive-head">
+      <div><h2>Parent emails</h2>
+        {% if live.live %}<p><span class="status approved"><span class="dot"></span>On</span> <span class="muted">· switched on by {{ live.by }} on {{ live.at[:16].replace("T", " ") }}</span></p>
+        {% else %}<p><span class="status needs-review"><span class="dot"></span>Off (test mode)</span> <span class="muted">· {% if redirect %}every email goes to {{ redirect }}{% else %}no test address set, so nothing is sent{% endif %}{% if live.by %} · switched off by {{ live.by }} on {{ live.at[:16].replace("T", " ") }}{% endif %}</span></p>{% endif %}
+      </div>
+    </div>
+    {% if can_go_live %}
+      {% if live.live %}
+      <form method="post" action="/settings/live" onsubmit='return confirm("Stop emailing parents? Email will go to the test address again.")'>
+        <input type="hidden" name="action" value="off">
+        <button class="secondary">Stop emailing parents</button>
+      </form>
+      {% elif not mail_ok %}
+      <p class="muted">The "Start emailing parents" button appears once the email login is set up.</p>
+      {% else %}
+      <form method="post" action="/settings/live" class="golive-form">
+        <input type="hidden" name="action" value="on">
+        <label><span>Type <strong>{{ settings.GO_LIVE_PHRASE }}</strong> to confirm</span>
+          <input name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
+        <button>Start emailing parents</button>
+        <span class="hint">Nothing is sent by pressing this. It means that from now on, Send and Email approved go to the parents' addresses instead of the test address. You can switch it off again here.</span>
+      </form>
+      {% endif %}
+    {% else %}
+      <p class="muted">Only the centre's admin login ({{ settings.GO_LIVE_USERS|join(", ") }}) can switch this.</p>
+    {% endif %}
+  </div>
+</div>
+
 <div class="card">
 <dl class="kv">
   <dt>Centre</dt><dd>{{ settings.CENTRE_NAME }} <span class="muted">· {{ settings.CENTRE_TAGLINE }}</span></dd>
@@ -20,8 +56,6 @@
   <dt>Email server</dt><dd>{{ settings.SMTP_HOST or "Not set" }}:{{ settings.SMTP_PORT }}
     <span class="status {{ 'approved' if mail_ok else 'retake-photo' }}" style="margin-left:.5rem"><span class="dot"></span>{{ "Login configured" if mail_ok else "Login not configured" }}</span></dd>
   <dt>From</dt><dd>{{ settings.MAIL_FROM_NAME }} &lt;{{ settings.MAIL_FROM or "not set" }}&gt; <span class="muted">· replies to {{ settings.REPLY_TO or "–" }}</span></dd>
-  <dt>Mode</dt><dd>{% if redirect %}<span class="status needs-review"><span class="dot"></span>Test mode</span> <span class="muted">· all mail goes to {{ redirect }}</span>
-    {% else %}<span class="status approved"><span class="dot"></span>Live</span> <span class="muted">· mail goes to parents</span>{% endif %}</dd>
   <dt>Email sign-off</dt><dd>{{ settings.EMAIL_SIGN_OFF }}</dd>
   <dt>Enrol link</dt><dd>{{ settings.ENROL_URL or "None" }}{% if "PLACEHOLDER" in settings.ENROL_URL %} <span class="tag">Placeholder</span>{% endif %}</dd>
   <dt>Offer text</dt><dd>{{ settings.OFFER_TEXT or "None" }}{% if "PLACEHOLDER" in settings.OFFER_TEXT %} <span class="tag">Placeholder</span>{% endif %}</dd>

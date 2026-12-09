@@ -106,6 +106,23 @@ class ImportBankTest(unittest.TestCase):
         self.assertIn("RC paper 'Reading Paper 9' is not in the bank", out)
         self.assertIn("is a RC paper but is in the QR column", out)
 
+    def test_date_optional_but_must_be_real(self):
+        bank = self.bank(bank_rows("Reading Paper 1"), bank_rows("Reading Paper 2"))
+        undated = write_csv("m3.csv", ["mock", "title", "date", "RC", "QR", "AR"],
+                            [[1, "Mock 1", "2026-12-20", "Reading Paper 1", "", ""], [2, "Mock 2", "", "Reading Paper 2", "", ""]])
+        code, out = self.run_tool(bank, "--mocks", undated)
+        self.assertEqual(code, 0, out)
+        self.assertIn("mock 2: no date yet", out)
+        bad = write_csv("m4.csv", ["mock", "title", "date", "RC", "QR", "AR"], [[1, "Mock 1", "20/12/2026", "Reading Paper 1", "", ""]])
+        self.assertIn("is not YYYY-MM-DD", self.run_tool(bank, "--mocks", bad, "--force")[1])
+
+    def test_unknown_skill_reported_once_per_skill(self):
+        rows = [r[:8] + ["Skill Z"] + r[9:] for r in bank_rows("Reading Paper 1")]
+        code, out = self.run_tool(self.bank(rows, bank_rows("Reading Paper 2")), "--mocks", self.mocks)
+        self.assertEqual(code, 1)
+        self.assertEqual(out.count("'Skill Z' not in skills.json"), 1)
+        self.assertIn("(35 row(s)", out)
+
     def test_existing_keys_need_force(self):
         bank = self.bank(bank_rows("Reading Paper 1"), bank_rows("Reading Paper 2"))
         self.assertEqual(self.run_tool(bank, "--mocks", self.mocks)[0], 0)

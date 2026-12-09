@@ -4,6 +4,7 @@ Branding and test shape live here as plain constants.
 Secrets come ONLY from environment variables (/etc/marksense.env on the server,
 a local .env you `export` yourself in development). Never put a password in this file.
 """
+import json
 import os
 from pathlib import Path
 
@@ -39,16 +40,21 @@ TIMEZONE = "Australia/Perth"  # Canning Vale WA
 # SECTIONS are the bubbled (OMR) sections, in sheet order. "marks" = what the section is
 # scaled to on the report; "bank_names" = how her question bank names the section.
 # How the total (400) is made up is SETTINGS ONLY: change "marks" here and WRITING below.
+# "context": the correction-sheet column (heading, bank field). Reading shows the passage
+# ("unit"); QR/AR units are problem titles or "Question N", so they show the topic.
 SECTIONS = [
-    {"code": "RC", "label": "Reading Comprehension", "marks": 100, "bank_names": ["Reading"]},
-    {"code": "QR", "label": "Quantitative Reasoning", "marks": 100, "bank_names": ["Quantitative Reasoning"]},
-    {"code": "AR", "label": "Abstract Reasoning", "marks": 100, "bank_names": ["Abstract Reasoning"]},
+    {"code": "RC", "label": "Reading Comprehension", "marks": 100, "bank_names": ["Reading"],
+     "context": ("Passage", "unit")},
+    {"code": "QR", "label": "Quantitative Reasoning", "marks": 100, "bank_names": ["Quantitative Reasoning"],
+     "context": ("Topic", "topic")},
+    {"code": "AR", "label": "Abstract Reasoning", "marks": 100, "bank_names": ["Abstract Reasoning"],
+     "context": ("Topic", "topic")},
 ]
 # Writing is marked by hand and typed in by a tutor. Set WRITING = None if a mock has none.
 WRITING = {"code": "WR", "label": "Writing", "marks": 100}
-# PROVISIONAL: 3 x 100 + Writing 100 = 400 until she confirms the split.
-# go_live_check.py FAILS while this is False.
-SCORING_CONFIRMED = False
+# CONFIRMED by the client (2026-12-09): RC, QR and AR are each correct / 35 x 100; Writing is
+# out of 100, entered by hand. Every question is worth the same, no negative marking, blank = 0.
+SCORING_CONFIRMED = True
 QUESTIONS_PER_SECTION = 35
 OPTIONS = ["A", "B", "C", "D"]               # confirmed by client: 4 options
 ID_DIGITS = 6
@@ -58,9 +64,8 @@ def max_total() -> float:
     return sum(s["marks"] for s in SECTIONS) + (WRITING["marks"] if WRITING else 0)
 
 
-# --- Overall rating bands (her 3 bands) -------------------------------------
-# Thresholds are on a total out of BANDS_OUT_OF. If she meant "out of 300", change only
-# BANDS_OUT_OF: every total is scaled to it before banding, so nothing else changes.
+# --- Overall rating bands (her 3 bands, CONFIRMED 2026-12-09) ---------------
+# Excellent 235+, Good 210-234, Developing below 210, on the total out of 400.
 BANDS_CONFIRMED = True
 BANDS_OUT_OF = 400
 BANDS = [  # (minimum total, label, pill colour)
@@ -107,10 +112,15 @@ REPLY_TO = os.environ.get("REPLY_TO", "") or MAIL_FROM
 
 def mail_configured() -> bool:
     return bool(SMTP_HOST and SMTP_USERNAME and SMTP_PASSWORD and MAIL_FROM)
-# TEST MODE IS THE DEFAULT. Real parents only get mail when SEND_ALL_TO is
-# explicitly set to the literal value "OFF" (step 4.6, after C13).
+# TEST MODE IS THE DEFAULT. Real parents only get mail after a GO_LIVE_USERS login presses
+# "Start emailing parents" on the Settings page (typed confirmation, audited, reversible).
+# The switch lives in DATA_DIR/live_mode.json, so it survives restarts and deploys.
+# In test mode every email goes to SEND_ALL_TO, or else DEV_EMAIL; with neither, nothing is sent.
 SEND_ALL_TO = os.environ.get("SEND_ALL_TO", "")
 DEV_EMAIL = os.environ.get("DEV_EMAIL", "you@example.com")
+GO_LIVE_USERS = [u.strip() for u in os.environ.get("GO_LIVE_USERS", "shivanshi").split(",") if u.strip()]
+GO_LIVE_PHRASE = "START EMAILING"
+LIVE_FILE = DATA_DIR / "live_mode.json"
 
 
 # --- Parent email content -----------------------------------------------------
@@ -122,11 +132,26 @@ ENROL_BUTTON = "Book the next mock"
 OFFER_TEXT = "PLACEHOLDER: the client's offer for the next mock goes here."
 
 
+def live_state() -> dict:
+    """{"live": bool, "by": login, "at": iso time} from the go-live switch."""
+    try:
+        state = json.loads(LIVE_FILE.read_text())
+        return state if isinstance(state, dict) else {"live": False}
+    except (OSError, ValueError):
+        return {"live": False}
+
+
+def is_live() -> bool:
+    return live_state().get("live") is True
+
+
 def redirect_address() -> str | None:
-    """Where all mail goes in test mode, or None when live."""
-    if SEND_ALL_TO.upper() == "OFF":
+    """None when live. In test mode: the test address ("" if none is set: then nothing is sent).
+    SEND_ALL_TO=OFF no longer means live (the Settings switch replaced it)."""
+    if is_live():
         return None
-    return SEND_ALL_TO or DEV_EMAIL
+    test_to = SEND_ALL_TO if SEND_ALL_TO.upper() != "OFF" else ""
+    return test_to or DEV_EMAIL or ""
 
 
 # --- Ops ---------------------------------------------------------------------

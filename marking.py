@@ -116,12 +116,12 @@ def _counted(r: dict) -> bool:
 
 
 def progress(student_id: str, up_to_test: str | None = None) -> list[dict]:
-    """One row per mock in DATE order; missed mocks have total None (a gap, not 0).
+    """One row per mock in mock order (storage.load_keys); missed mocks have total None (a gap, not 0).
     up_to_test: stop at that mock, so a re-sent Mock 3 report never shows Mock 4."""
     keys = storage.load_keys()
     if up_to_test in keys:
-        cutoff = keys[up_to_test].get("date", "")
-        keys = {t: k for t, k in keys.items() if k.get("date", "") <= cutoff}
+        ids = list(keys)
+        keys = {t: keys[t] for t in ids[:ids.index(up_to_test) + 1]}
     by_test = {r["test_id"]: r for r in storage.results_for_student(student_id) if _counted(r)}
     rows, prev = [], None
     for test_id, key in keys.items():

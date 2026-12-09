@@ -72,6 +72,11 @@ def make_result(test_id: str, upload_id: str, student_id: str, answer: str = "A"
     return r
 
 
+def set_live(on: bool = True) -> None:
+    """The Settings go-live switch, without going through the page."""
+    settings.LIVE_FILE.write_text(json.dumps({"live": on, "by": "test", "at": storage.now_iso()}))
+
+
 def add_student(sid: str, name: str, email: str = "p@x.com", **extra) -> None:
     students = storage.load_students()
     students[sid] = {"student_id": sid, "name": name, "parent_email": email, "batch": "Sat AM",
@@ -106,7 +111,7 @@ def _multipart(data: dict | None, files: dict) -> tuple[bytes, str]:
 
 
 def call(app, method: str, url: str, data: dict | None = None, origin: str | None = "http://testserver",
-         files: dict | None = None) -> Response:
+         files: dict | None = None, user: str | None = None) -> Response:
     """Run one request through the ASGI app in-process (stdlib only; background tasks finish first).
     files: {"field": (filename, bytes, content_type)} sends multipart/form-data."""
     parts = urlsplit(url)
@@ -119,6 +124,8 @@ def call(app, method: str, url: str, data: dict | None = None, origin: str | Non
                (b"content-length", str(len(body)).encode())]
     if origin:
         headers.append((b"origin", origin.encode()))
+    if user:  # what Caddy's basic_auth puts in X-Remote-User
+        headers.append((b"x-remote-user", user.encode()))
     scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method,
              "scheme": "http", "path": parts.path, "raw_path": parts.path.encode(),
              "query_string": parts.query.encode(), "root_path": "", "headers": headers,

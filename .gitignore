@@ -12,3 +12,5 @@ tmp/
 answer_keys/*.json
 patterns/
 *.tmp
+# sample reports contain real answers
+samples/
