@@ -241,7 +241,7 @@ class ApprovedFlowTest(unittest.TestCase):
 
         self.assertEqual(self.post("/reports/mock_test_1/u1/approve").status, 303)
         r = storage.load_result("mock_test_1", "u1")
-        self.assertEqual((r["status"], r["approved_by"]), ("Approved", "local"))
+        self.assertEqual((r["status"], r["approved_by"]), ("Approved", "tutor"))
 
         self.assertEqual(self.post("/reports/mock_test_1/u1/send").status, 303)
         self.assertEqual(self.status("u1"), "Sent")
@@ -346,7 +346,7 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(res.location, "/scan?test=mock_test_1")
         r = storage.load_result("mock_test_1", "u1")
         self.assertEqual(r["overrides"], {"RC2": "B", "QR5": None, "AR1": "C"})   # AR2 = as read: no override
-        self.assertEqual((r["status"], r["verified_by"], r["writing"]), ("Verified", "local", 55.5))
+        self.assertEqual((r["status"], r["verified_by"], r["writing"]), ("Verified", "tutor", 55.5))
         self.assertIn("acell changed", call(app.app, "GET", "/review/mock_test_1/u1").text)
 
     def test_bad_writing_mark_is_rejected(self):
@@ -489,10 +489,11 @@ class GoLiveTest(unittest.TestCase):
 
     def test_only_go_live_users_see_and_use_the_switch(self):
         self.assertIn("Start emailing parents", call(app.app, "GET", "/settings", user="shivanshi").text)
-        for user in ("admin", "helpdesk", None):
+        for user in ("admin", "helpdesk"):
             with self.subTest(user):
                 self.assertNotIn("Start emailing parents", call(app.app, "GET", "/settings", user=user).text)
                 self.assertEqual(self.go(user, action="on", confirm="START EMAILING").status, 403)
+        self.assertEqual(self.go("", action="on", confirm="START EMAILING").status, 401)  # signed out
         self.assertFalse(settings.is_live())
 
     def test_typed_confirmation_is_required(self):

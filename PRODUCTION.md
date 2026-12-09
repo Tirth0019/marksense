@@ -94,23 +94,27 @@ Then:
       Her key was shared over WhatsApp: ask her to make a fresh Brevo SMTP key after the 20th and delete the old one.
 - [ ] One test email in test mode: SPF, DKIM and DMARC PASS in Gmail "Show original", lands in the inbox, PDF attached.
 - [x] Her DNS: **A record** `marks` → `170.64.218.72` (live; Let's Encrypt certificate issued, auto-renews).
-- [x] `/etc/caddy/Caddyfile` from `deploy/Caddyfile` with an `admin` login. The password is on the server
-      only: `ssh marksense cat /root/marksense-logins.txt`.
-- [x] Logins `shivanshi` and `helpdesk` added; passwords in `/root/marksense-logins.txt`.
-- [ ] One line per extra tutor: `caddy hash-password`, add `name <hash>` under `basic_auth`, then
+- [x] `/etc/caddy/Caddyfile` from `deploy/Caddyfile` (HTTPS only). Edit it, then
       `sudo -u caddy caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`.
       Validate **as the caddy user**: run as root it creates a root-owned log file and the reload fails.
+- [x] Sign-in page (v1.0.0) replaced Caddy's pop-up login. Logins `admin`, `shivanshi` and `helpdesk` kept
+      their passwords (moved from `/root/marksense-logins.txt`, which still holds them: root only).
+- [ ] Add a tutor, change or reset a password (at least 10 characters; signs that person out everywhere):
+      `cd /opt/marksense && sudo -u marksense venv/bin/python tools/set_password.py NAME`.
+      `--remove` takes a login away, `--list` shows the names. Passwords are stored hashed in
+      `data/users.json`; nobody can read one back, so a forgotten password is reset, not looked up.
 - [ ] Copy `students.csv` and `answer_keys/` to `/opt/marksense` (banks: see §2), then
       `chown -R marksense:marksense /opt/marksense`.
 - [ ] Turn on **DigitalOcean Backups** for the droplet (Droplet → Backups → Enable) as a second copy. Only you can do this in the panel.
 
-**Verify:** HTTP redirects to HTTPS. A wrong password gets 401. `/files/...` asks for a login.
+**Verify:** HTTP redirects to HTTPS. Any page without signing in goes to `/login`. A wrong password says so;
+8 wrong in 15 minutes locks that name and address out for 15 minutes.
 `systemctl restart marksense` and a full `reboot` both bring the site back by themselves.
 
 ## 4. Monitoring (20 min, free)
 
-- [ ] UptimeRobot (free): a keyword monitor on `https://marks.strivetothrive.com.au/healthz` with a monitoring
-      login, alerting your phone and email. It catches the site going down, a full disk and an expired certificate.
+- [ ] UptimeRobot (free): a keyword monitor on `https://marks.strivetothrive.com.au/healthz` (keyword `"ok":true`,
+      no login needed), alerting your phone and email. It catches the site going down, a full disk and an expired certificate.
 - [ ] Each morning of a mock day: `journalctl -u marksense --since today | grep -i error`.
 - [ ] `data/audit.log` records every upload, review, discard and send, with the tutor's login name.
       This is your answer to "who sent that?".
@@ -167,7 +171,10 @@ Keep the paper sheets for at least 4 weeks. They are the evidence if a parent di
       review page with a real scan on a phone.
 - [ ] She has signed off the sample report (C12) and given written OK to email parents (C13).
 - [ ] A restore from last night's backup has been tested.
-- [ ] Deploy and tag **v1.0.0**.
+- [x] Deploy and tag **v1.0.0** (2026-12-10). **Code frozen** until Tirth is back: no deploys. Env changes
+      (`/etc/marksense.env` + restart) and logins (`tools/set_password.py`) need no release.
+- [x] Band rule decided (2026-12-10, not waiting on her): bands are judged on the total **as printed**
+      (rounded), so 234.6 prints 235 and is Excellent; a report never shows "235" beside "Good".
 - [ ] She switches parent emails on herself: log in as `shivanshi` → **Settings → Parent emails** → type
       `START EMAILING` → **Start emailing parents**. It is recorded in `audit.log` (`go-live`), survives
       restarts and deploys (`data/live_mode.json`), and **Stop emailing parents** turns it back off.

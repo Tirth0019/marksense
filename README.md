@@ -13,7 +13,8 @@ Mock-test OMR marking and parent reports: phone photo → marked sheet → PDF r
 | PDF | ReportLab (sheet + report), Matplotlib (progress chart) | Exact mm control for the printed sheet |
 | Storage | JSON + CSV files under `data/` | ~1,000 small files at this scale; one `tar` command backs it all up |
 | Email | Gmail SMTP + app password | Sends from the client's own address |
-| Hosting | Ubuntu 24.04, systemd, Caddy | Caddy gives automatic HTTPS + basic_auth login in a few lines |
+| Hosting | Ubuntu 24.04, systemd, Caddy | Caddy gives automatic HTTPS; the app has its own sign-in page |
+| Logins | `auth.py`, stdlib scrypt | Hashed passwords in `data/users.json`, signed session cookie, lock-out after repeated wrong passwords |
 
 ## Layout
 
@@ -87,7 +88,7 @@ presses **Start emailing parents** on Settings (typed confirmation, audited, rev
 | 1.7 students | `students.csv` (`opt_out` column) |
 | 1.8 patterns | `tools/make_patterns.py 5` |
 | 2.1–2.3 server | `deploy/server_setup.sh`, `deploy/marksense.service` |
-| 2.4 HTTPS + login | `deploy/Caddyfile` |
+| 2.4 HTTPS + login | `deploy/Caddyfile`, `auth.py`, `tools/set_password.py` |
 | 2.5 phone photos | `image_io.py` |
 | 2.6 backups | `deploy/backup.sh` |
 | 2.7 email | `mailer.py`, "Email all ready" skips `opt_out` |
@@ -109,7 +110,8 @@ pdftoppm -r 150 -png tmp.pdf tmp && python3 omr_reader.py tmp-1.png
 Read **PRODUCTION.md**: server setup, mock-day process, go-live gate, incident playbook.
 
 Confirmed with the client: 3 × 35 questions, options A–D, sender admin@strivetothrive.com.au.
-Bands from the client: Excellent 235+, Good 210–234, Developing below 210 (`BANDS_OUT_OF = 400`).
+Bands from the client: Excellent 235+, Good 210–234, Developing below 210 (`BANDS_OUT_OF = 400`), judged
+on the total as printed on the report (rounded, `rules.shown_total`): 234.6 prints 235 and is Excellent.
 Scoring confirmed: RC, QR, AR each correct ÷ 35 × 100, Writing out of 100 by hand, total 400.
 Her report engine (v0.5.0) with her WhatsApp answers: 3 bands, Writing required, cut-offs hidden,
 skill levels Strong 70%+ / Developing 45–69% / Needs focus under 45% (min 3 questions, `report_engine/rules.py`).

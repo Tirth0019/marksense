@@ -35,6 +35,11 @@
     <a class="brand" href="/"><img class="brand-mark" src="{{ static_url('icon-64.png') }}" width="28" height="28" alt="">
       <span>{{ settings.CENTRE_NAME }}</span> <small>MarkSense</small></a>
     <nav class="nav-top" aria-label="Main">{{ navlinks() }}</nav>
+    {% if request.state.user %}
+    <form class="signout" method="post" action="/logout">
+      <span class="who muted">{{ request.state.user }}</span><button type="submit">Log out</button>
+    </form>
+    {% endif %}
   </div>
 </header>
 {% if not settings.is_live() %}

@@ -79,6 +79,11 @@ check("no demo data", not demo, "remove demo students/results (seed_demo.py outp
 placeholders = [n for n in ("ENROL_URL", "OFFER_TEXT") if "PLACEHOLDER" in getattr(settings, n)]
 check("email wording from the client", not placeholders,
       f"replace the placeholder {', '.join(placeholders)} in /etc/marksense.env (or leave it empty)")
+import auth  # noqa: E402
+logins = auth.load_users()
+check("sign-in logins set up", bool(logins), "add one: tools/set_password.py NAME")
+missing = [u for u in settings.GO_LIVE_USERS if u not in logins]
+check("GO_LIVE_USERS can sign in", not missing, f"no login for {', '.join(missing)}: tools/set_password.py NAME")
 check("email login set (Brevo SMTP)", settings.mail_configured(),
       "set SMTP_USERNAME, SMTP_PASSWORD and MAIL_FROM in /etc/marksense.env")
 check("service mode active", settings.SERVICE_MODE == "active",

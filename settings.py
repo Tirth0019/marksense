@@ -70,7 +70,7 @@ def max_total() -> float:
 
 
 # --- Overall rating bands (her 3 bands, CONFIRMED 2026-12-09) ---------------
-# Excellent 235+, Good 210-234, Developing below 210, on the total out of 400.
+# Excellent 235+, Good 210-234, Developing below 210, on the total out of 400 as printed (rounded: 234.6 -> 235).
 # The parent report reads report_engine/config/score_bands.csv; a test keeps the two identical.
 BANDS_CONFIRMED = True
 BANDS_OUT_OF = 400
@@ -82,8 +82,10 @@ BANDS = [  # (minimum total, label, pill colour)
 
 
 def band_for(total: float, out_of: float | None = None) -> tuple[str, str]:
-    """Band for a score out of `out_of` (default: the whole test)."""
-    scaled = total * BANDS_OUT_OF / (out_of or max_total())
+    """Band for a score out of `out_of` (default: the whole test), judged on the total as printed
+    (rounded, report_engine.rules.shown_total), so "235" on a report is never "Good"."""
+    from report_engine.rules import shown_total
+    scaled = shown_total(total * BANDS_OUT_OF / (out_of or max_total()))
     for minimum, label, colour in BANDS:
         if scaled >= minimum:
             return label, colour
@@ -171,6 +173,7 @@ def redirect_address() -> str | None:
 PUBLIC_HOST = os.environ.get("PUBLIC_HOST", "")
 SEND_DELAY_SECONDS = 2.0   # pause between emails in "Email all ready" (Gmail rate limits)
 LOG_FILE = DATA_DIR / "audit.log"
+USERS_FILE = DATA_DIR / "users.json"    # logins (scrypt hashes); tools/set_password.py
 
 # --- Service mode (agreed in writing; see PRODUCTION.md "Service mode") -------
 #   active   normal

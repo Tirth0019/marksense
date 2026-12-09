@@ -27,6 +27,10 @@ os.environ.update(MARKSENSE_DATA_DIR=str(TMP / "data"), SEND_ALL_TO="", DEV_EMAI
 import settings  # noqa: E402
 
 assert "marksense-test-" in str(settings.DATA_DIR), "settings was imported before tests/support.py"
+import auth  # noqa: E402
+
+auth.SCRYPT_N = 2 ** 4          # fast hashes in tests (the stored hash records its own cost)
+TEST_PASSWORD = "test-password-1"
 settings.KEYS_DIR = TMP / "keys"
 settings.STUDENTS_CSV = TMP / "students.csv"
 settings.ENGINE_BANKS_DIR = TMP / "engine" / "banks"
@@ -173,21 +177,28 @@ def _multipart(data: dict | None, files: dict) -> tuple[bytes, str]:
 
 
 def call(app, method: str, url: str, data: dict | None = None, origin: str | None = "http://testserver",
-         files: dict | None = None, user: str | None = None) -> Response:
+         files: dict | None = None, user: str = "tutor", headers: dict | None = None) -> Response:
     """Run one request through the ASGI app in-process (stdlib only; background tasks finish first).
-    files: {"field": (filename, bytes, content_type) or a list of them} sends multipart/form-data."""
+    files: {"field": (filename, bytes, content_type) or a list of them} sends multipart/form-data.
+    user: signed in as this login (created with TEST_PASSWORD if new); "" = not signed in.
+    headers: extra request headers, e.g. {"cookie": ...}."""
     parts = urlsplit(url)
     if files:
         body, ctype = _multipart(data, files)
     else:
         body = urlencode(data or {}, doseq=True).encode() if method == "POST" else b""
         ctype = "application/x-www-form-urlencoded"
+    extra = headers
     headers = [(b"host", b"testserver"), (b"content-type", ctype.encode()),
                (b"content-length", str(len(body)).encode())]
     if origin:
         headers.append((b"origin", origin.encode()))
-    if user:  # what Caddy's basic_auth puts in X-Remote-User
-        headers.append((b"x-remote-user", user.encode()))
+    if user:  # a real session cookie, as the sign-in page sets it
+        if user not in auth.load_users():
+            auth.set_password(user, TEST_PASSWORD)
+        headers.append((b"cookie", f"{auth.COOKIE}={auth.make_session(user)}".encode()))
+    for k, v in (extra or {}).items():
+        headers.append((k.lower().encode(), v.encode()))
     scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method,
              "scheme": "http", "path": parts.path, "raw_path": parts.path.encode(),
              "query_string": parts.query.encode(), "root_path": "", "headers": headers,
