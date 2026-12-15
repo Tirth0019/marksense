@@ -109,11 +109,11 @@ class HerSampleThroughTheEngineTest(unittest.TestCase):
     def test_ava_page_three(self):
         a = self.a["120101"]
         self.assertEqual([(f["name"], f["lost"]) for f in a["focus"]],
-                         [("Different speeds or directions", 7), ("Deduce from clues", 6),
-                          ("Track several things at once", 6)])
-        self.assertEqual([s["name"] for s in a["strengths"]], ["Evaluative", "Visualise spatially",
-                                                               "Interpret data or diagram"])
-        self.assertEqual((a["gain"], round(a["projected"])), (10, 293))
+                         [("Different speeds or directions", 7), ("Track several things at once", 6),
+                          ("Inference", 5)])      # QR papers renumbered to the final folder, 15 Dec
+        self.assertEqual([s["name"] for s in a["strengths"]], ["Evaluative", "Use rows and columns together",
+                                                               "Model a word problem"])
+        self.assertEqual((a["gain"], round(a["projected"])), (9, 290))
 
     def test_marksense_scores_the_same_sheets_the_same(self):
         """The web app's own marking (screen, correction sheet) agrees with her engine."""

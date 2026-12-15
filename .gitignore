@@ -17,6 +17,7 @@ samples/
 
 # her question banks hold the real answers: copy them to the server by hand, never commit
 report_engine/banks/*.csv
+report_engine/banks/*.bak
 # report engine scratch output
 report_engine/output/
 samples.zip
