@@ -111,13 +111,17 @@ def _fill_ratios(warped: np.ndarray) -> dict[tuple[str, str], float]:
 
 
 # ---------------------------------------------------------------- step 4
-def _decide(fills: dict[str, float]) -> QuestionRead:
+def _decide(fills: dict[str, float], multiple_as_wrong: bool = False) -> QuestionRead:
+    """multiple_as_wrong: two or more filled bubbles become the answer MULTIPLE_MARK (scored wrong), not a flag.
+    Never for the student ID: a digit must be read, never assumed."""
     ranked = sorted(fills.items(), key=lambda kv: kv[1], reverse=True)
     (top_opt, top), (_, second) = ranked[0], ranked[1]
     rounded = {k: round(v, 2) for k, v in fills.items()}
     if top < settings.FILL_BLANK:
         return QuestionRead(None, False, "blank", rounded)
     if second >= settings.FILL_MARKED:
+        if multiple_as_wrong:
+            return QuestionRead(settings.MULTIPLE_MARK, False, "multiple", rounded)
         return QuestionRead(None, True, "multiple", rounded)
     if top < settings.FILL_MARKED:
         return QuestionRead(None, True, "ambiguous", rounded)
@@ -148,7 +152,7 @@ def read_sheet(path: Path, debug_dir: Path | None = None) -> SheetRead:
             digits.append(q.answer)
     student_id = "".join(digits)
 
-    questions = {g: _decide(f) for g, f in grouped.items() if not g.startswith("ID")}
+    questions = {g: _decide(f, settings.MULTIPLE_IS_WRONG) for g, f in grouped.items() if not g.startswith("ID")}
     any_flag = id_flagged or any(q.flagged for q in questions.values())
 
     debug_path = None
@@ -168,6 +172,8 @@ def _draw_debug(warped, questions, out_path) -> None:
         colour = None
         if q.flagged:
             colour = (0, 140, 255)
+        elif q.answer == settings.MULTIPLE_MARK:
+            colour = (40, 40, 220)          # two answers: counted wrong
         elif q.answer == b.value:
             colour = (0, 180, 0)
         if colour:

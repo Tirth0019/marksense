@@ -193,7 +193,7 @@ class ExporterTest(unittest.TestCase):
                                 "1 sheet(s) still to check"),
             "no writing": (lambda: support.make_result("mock_test_1", "u2", "200002", status="Verified"),
                            "Writing mark missing for Ben Kim"),
-            "no year": (lambda: support.add_student("200003", "Cy Ng", year=""), "Year (4 or 5) not set for Cy Ng"),
+            "no year": (lambda: support.add_student("200003", "Cy Ng", year=""), "Year (4, 5, 6) not set for Cy Ng"),
             "two sheets": (lambda: support.make_result("mock_test_1", "u5", "200002", status="Verified", writing=1),
                            "More than one sheet for Ben Kim"),
         }

@@ -322,6 +322,8 @@ def _answer_grid(r: dict) -> list[dict]:
             elif v["flagged"]:
                 cur = ""
                 state = {"multiple": "multiple", "ambiguous": "unclear"}.get(v["reason"], "unclear")
+            elif v["answer"] == settings.MULTIPLE_MARK:
+                cur, state = settings.MULTIPLE_MARK, "multiple"   # two answers: counted wrong
             else:
                 cur, state = v["answer"] or "blank", ("blank" if v["answer"] is None else "ok")
             cells.append({"qid": qid, "q": q, "cur": cur, "state": state, "reason": v["reason"],
@@ -422,7 +424,7 @@ async def review_save(request: Request, test_id: str, upload_id: str):
         if val is None or val == "":          # not shown, or a flagged question left undecided
             continue
         new = None if val == "blank" else val
-        if new is not None and new not in settings.OPTIONS:
+        if new is not None and new not in settings.OPTIONS and new != settings.MULTIPLE_MARK:
             continue
         if not v["flagged"] and new == v["answer"]:
             r["overrides"].pop(qid, None)     # back to what the reader saw
@@ -513,7 +515,7 @@ def _clean_student(form, students: dict, student_id: str | None) -> tuple[dict, 
     if not s["name"]:
         errors["name"] = "Enter the student's name."
     if not s["year"]:
-        errors["year"] = f"Choose {' or '.join(settings.YEAR_LEVELS)}: it is printed on the report."
+        errors["year"] = f"Choose {', '.join(settings.YEAR_LEVELS[:-1])} or {settings.YEAR_LEVELS[-1]}: it is printed on the report."
     if not EMAIL_RE.match(s["parent_email"]):
         errors["parent_email"] = "Enter one valid email address, e.g. parent@gmail.com."
     if s["parent_email_2"] and not EMAIL_RE.match(s["parent_email_2"]):

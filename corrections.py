@@ -77,7 +77,7 @@ def build_corrections(result: dict, out_path: Path) -> Path:
         ctx_label, ctx_field = sec.get("context", ("Passage", "unit"))
         data = [[Paragraph(h, HEAD) for h in ("Q", "Your answer", "Correct", ctx_label, "Skill", "Mistake type")]]
         for w in rows:
-            given = w["given"] if w["given"] else "blank"
+            given = ("two answers" if w["given"] == settings.MULTIPLE_MARK else w["given"]) if w["given"] else "blank"
             data.append([Paragraph(f"<b>{w['q']}</b>", BODY),
                          Paragraph(f"<font color='#C5221F'>{_esc(given)}</font>", BODY),
                          Paragraph(f"<font color='#1E8E3E'><b>{_esc(w['correct'])}</b></font>", BODY),

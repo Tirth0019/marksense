@@ -124,7 +124,7 @@ def problems(test_id: str, students: dict | None = None) -> list[str]:
     no_year = [who(r) for r in rs if r.get("student_id") in students
                and students[r["student_id"]].get("year") not in settings.YEAR_LEVELS]
     if no_year:
-        out.append(f"Year (4 or 5) not set for {_names(no_year)}: edit the student.")
+        out.append(f"Year ({', '.join(y.split()[1] for y in settings.YEAR_LEVELS)}) not set for {_names(no_year)}: edit the student.")
     return out
 
 

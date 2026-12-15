@@ -48,8 +48,8 @@ class StudentRoutesTest(unittest.TestCase):
             "bad 2nd email": ({"student_id": "200002", "parent_email_2": "nope"}, "or leave this empty"),
             "same 2nd email": ({"student_id": "200002", "parent_email_2": "mum@x.com"}, "same as the first"),
             "excel formula": ({"student_id": "200002", "name": "=HYPERLINK(1)"}, "start with"),
-            "no year": ({"student_id": "200002", "year": ""}, "Choose Year 4 or Year 5"),
-            "year 6": ({"student_id": "200002", "year": "Year 6"}, "Choose Year 4 or Year 5"),
+            "no year": ({"student_id": "200002", "year": ""}, "Choose Year 4, Year 5 or Year 6"),
+            "year 7": ({"student_id": "200002", "year": "Year 7"}, "Choose Year 4, Year 5 or Year 6"),
         }
         for label, (over, message) in cases.items():
             with self.subTest(label):
@@ -333,6 +333,17 @@ class ReviewTest(unittest.TestCase):
         self.assertIn("acell blank", page)
         self.assertIn("acell multiple", page)
         self.assertIn("acell unclear", page)
+
+    def test_two_answers_show_as_wrong_and_score_zero(self):
+        r = storage.load_result("mock_test_1", "u1")
+        key = storage.load_key("mock_test_1")
+        r["questions"]["RC1"].update(answer=settings.MULTIPLE_MARK, flagged=False, reason="multiple")
+        storage.save_result(r)
+        page = call(app.app, "GET", "/review/mock_test_1/u1").text
+        self.assertIn('selected>2+ (wrong)</option>', page)
+        right = key["sections"]["RC"][0]["answer"]
+        self.assertNotEqual(marking.final_answers(r)["RC1"], right)
+        self.assertNotIn("RC1", marking.unresolved_flags(r))
         for key in ("ideas", "structure", "vocabulary", "grammar", "task", "strength", "next"):
             self.assertIn(f'name="w_{key}"', page)
 
@@ -455,8 +466,8 @@ class StudentImportTest(unittest.TestCase):
         no_year = self.upload("name,parent_email\nA,a@x.com\n")             # year column is required
         self.assertEqual(no_year.status, 400)
         self.assertIn("name, year and parent_email", no_year.text)
-        bad_year = self.upload("name,year,parent_email\nA,Year 6,a@x.com\n")
-        self.assertIn("Choose Year 4 or Year 5", bad_year.text)
+        bad_year = self.upload("name,year,parent_email\nA,Year 7,a@x.com\n")
+        self.assertIn("Choose Year 4, Year 5 or Year 6", bad_year.text)
 
 
 class ServiceModeTest(unittest.TestCase):

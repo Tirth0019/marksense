@@ -51,7 +51,7 @@
 
       <div>
         <div class="q-head" style="margin:0 0 .4rem"><h2>All answers</h2>
-          <span class="legend"><span class="k unclear">unclear {{ counts.unclear }}</span><span class="k multiple">multiple {{ counts.multiple }}</span><span class="k blank">blank {{ counts.blank }}</span><span class="k changed">changed {{ counts.changed }}</span></span></div>
+          <span class="legend"><span class="k unclear">unclear {{ counts.unclear }}</span><span class="k multiple" title="Two or more bubbles filled: counted wrong. Change it if the student clearly rubbed one out.">2+ answers {{ counts.multiple }}</span><span class="k blank">blank {{ counts.blank }}</span><span class="k changed">changed {{ counts.changed }}</span></span></div>
         <p class="hint" style="margin-bottom:.6rem">Compare with the photo and change any answer that was read wrongly.</p>
         {% for g in grid %}
         <fieldset class="answers">
@@ -66,6 +66,7 @@
               <select name="q_{{ c.qid }}" aria-label="{{ g.label }} question {{ c.q }}">
                 {% for o in settings.OPTIONS %}<option value="{{ o }}" {% if c.cur == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
                 <option value="blank" {% if c.cur == "blank" %}selected{% endif %}>–</option>
+                <option value="{{ settings.MULTIPLE_MARK }}" {% if c.cur == settings.MULTIPLE_MARK %}selected{% endif %}>2+ (wrong)</option>
               </select>
             </label>
             {% endif %}

@@ -1,6 +1,8 @@
 """The OMR reader on known sheets. Go-live rule: zero SILENT errors
 (a wrong answer that was not flagged). Flagging is always allowed."""
 import unittest
+import settings
+from unittest import mock
 
 import support
 from sheet_images import draw_sheet, photograph, random_answers, save
@@ -53,11 +55,19 @@ class ReaderTest(unittest.TestCase):
         self.assertIsNone(r.questions["QR7"].answer)
         self.assertEqual(r.status, "Needs review")
 
-    def test_two_answers_are_flagged(self):
+    def test_two_answers_are_marked_wrong_not_flagged(self):
         ans = random_answers(4)
         r = self.read(draw_sheet("204517", ans, double=("AR3",)), "double")
+        self.assertFalse(r.questions["AR3"].flagged)
+        self.assertEqual((r.questions["AR3"].answer, r.questions["AR3"].reason), (settings.MULTIPLE_MARK, "multiple"))
+        self.assertEqual(r.status, "Uploaded")      # nothing for a person to decide
+
+    def test_two_answers_flagged_when_switched_off(self):
+        ans = random_answers(4)
+        with mock.patch.object(settings, "MULTIPLE_IS_WRONG", False):
+            r = self.read(draw_sheet("204517", ans, double=("AR3",)), "double_off")
         self.assertTrue(r.questions["AR3"].flagged)
-        self.assertEqual(r.questions["AR3"].reason, "multiple")
+        self.assertIsNone(r.questions["AR3"].answer)
 
     def test_unclear_student_id_is_flagged(self):
         r = self.read(draw_sheet("204517", random_answers(5), id_double_col=2), "id")

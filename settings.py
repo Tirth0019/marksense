@@ -76,6 +76,10 @@ def load_writing_rubric() -> list[dict]:
 SCORING_CONFIRMED = True
 QUESTIONS_PER_SECTION = 35
 OPTIONS = ["A", "B", "C", "D"]               # confirmed by client: 4 options
+# Two or more bubbles filled on one question: marked WRONG automatically, not flagged (client, 15 Dec 2026).
+# The answer is stored as MULTIPLE_MARK, which never matches a key. Set False to flag them for a person again.
+MULTIPLE_IS_WRONG = True
+MULTIPLE_MARK = "*"
 ID_DIGITS = 6
 
 
@@ -136,7 +140,7 @@ REPORT_STYLES = ("full", "simple", "cards", "letter", "sidebar")
 REPORT_STYLE = os.environ.get("REPORT_STYLE", "simple").strip().lower()
 if REPORT_STYLE not in REPORT_STYLES:
     REPORT_STYLE = "simple"
-YEAR_LEVELS = ["Year 4", "Year 5"]   # printed on the report; both years sit the same papers
+YEAR_LEVELS = ["Year 4", "Year 5", "Year 6"]   # printed on the report; every year sits the same papers (Year 6 added 15 Dec: on her contact list)
 
 
 # --- Reader thresholds (tuned on Day 3) --------------------------------------
