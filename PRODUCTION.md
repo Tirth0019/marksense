@@ -14,7 +14,7 @@ Still open: answer keys and skills (due tomorrow), student list and tutor logins
 ## 0. Ask the client today (items that block you)
 
 1. ~~Band thresholds~~ **Confirmed 2026-12-09:** each of RC, QR, AR = correct ÷ 35 × 100; Writing out of
-   100 by hand; no negative marking, blank = 0; Excellent 235+, Good 210–234, Developing below 210 (out of 400).
+   100 by hand; no negative marking, blank = 0; Likely well prepared 245+, Some improvement needed 220–244, Alright, but needs significant improvement 200–219, Developing under 200 (out of 400). Writing = 5 criteria, each out of 20, entered on the check page.
 2. **Email** goes through Brevo (see §3). She needs a Brevo account with strivetothrive.com.au authenticated.
 3. **Walk-ins on the 20th.** It is a *free* mock, so expect children who are not on any list.
    Ask her to close registration on **Friday 18 Dec** so you can print personalised sheets.
@@ -52,7 +52,7 @@ Checked 2026-12-09: Reading (10 papers), QR (Papers 1–9) and AR (Paper 1) impo
       (add `--force` to replace an existing mock), then delete the copies in `/tmp`.
 - [x] Parent report = her generator (v0.5.0), in `report_engine/`. Her `config/tips.csv` is the skill list and the
       tips (20 skills); `skills.json` and my DRAFT tips are retired. Her WhatsApp answers override her zip:
-      3 bands, Writing required, cut-offs hidden (`SHOW_CUTOFFS`, off), her skill levels in `rules.py`.
+      4 bands, Writing required, cut-offs shown (`SHOW_CUTOFFS`, on), Classic template (`REPORT_STYLE=simple`, the default since 15 Dec), her skill levels in `rules.py`.
 - [ ] **Her banks on the server**: copy `question_bank_READING.csv`, `_QR.csv` and `_AR.csv` into
       `/opt/marksense/report_engine/banks/` (`chown marksense`). Not in git. `go_live_check.py` checks
       every mock's key against them question by question; a build refuses a mismatch. When a bank changes,
@@ -174,7 +174,7 @@ Keep the paper sheets for at least 4 weeks. They are the evidence if a parent di
 - [x] Deploy and tag **v1.0.0** (2026-12-10). **Code frozen** until Tirth is back: no deploys. Env changes
       (`/etc/marksense.env` + restart) and logins (`tools/set_password.py`) need no release.
 - [x] Band rule decided (2026-12-10, not waiting on her): bands are judged on the total **as printed**
-      (rounded), so 234.6 prints 235 and is Excellent; a report never shows "235" beside "Good".
+      (rounded), so 244.6 prints 245 and is Likely well prepared.
 - [ ] She switches parent emails on herself: log in as `shivanshi` → **Settings → Parent emails** → type
       `START EMAILING` → **Start emailing parents**. It is recorded in `audit.log` (`go-live`), survives
       restarts and deploys (`data/live_mode.json`), and **Stop emailing parents** turns it back off.

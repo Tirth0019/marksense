@@ -29,6 +29,7 @@ import storage
 log = logging.getLogger("marksense.reports")
 
 COLUMNS = ["mock", "student_id", "student_name", "year_level", "section", "question_id", "question", "response"]
+RUBRIC, FEEDBACK = "Writing rubric", "Writing feedback"   # extra sections for the Writing card
 PREFIX = {"RC": "RD", "QR": "QR", "AR": "AR"}            # question_id prefix in her banks
 MOCK_COLUMN = {"RC": "reading_paper", "QR": "qr_paper", "AR": "ar_paper"}  # her config/mocks.csv
 BACKGROUND = True   # tests set False: a build then runs inside the call
@@ -110,7 +111,9 @@ def problems(test_id: str, students: dict | None = None) -> list[str]:
         return students.get(r.get("student_id"), {}).get("name") or r.get("student_id") or r["upload_id"]
     no_writing = [who(r) for r in rs if marking.writing_mark(r) is None]
     if no_writing:
-        out.append(f"Writing mark missing for {_names(no_writing)}.")
+        n = len(marking.writing_rubric())
+        how = f": enter all {n} Writing marks on the sheet's check page" if n else ""
+        out.append(f"Writing mark missing for {_names(no_writing)}{how}.")
     ids = [r.get("student_id") for r in rs]
     twice = sorted({who(r) for r in rs if ids.count(r.get("student_id")) > 1})
     if twice:
@@ -147,9 +150,18 @@ def export_rows(test_id: str) -> list[dict]:
                              "question_id": f"{PREFIX[code]}-P{paper}-Q{item['q']:02d}",
                              "question": str(item["q"]), "response": answers.get(f"{code}{item['q']}") or ""})
         number = storage.mock_number(test_id)
-        rows.append({**base, "section": "Writing",
-                     "question_id": f"WR-P{number if number != float('inf') else ''}",
+        wr_id = f"WR-P{number if number != float('inf') else ''}"
+        rows.append({**base, "section": "Writing", "question_id": wr_id,
                      "question": "", "response": f"{marking.writing_mark(r):g}"})
+        # The Writing card: one row per criterion, then the two comments (her engine reads these sections)
+        marks = marking.writing_criteria(r)
+        for c in marking.writing_rubric():
+            rows.append({**base, "section": RUBRIC, "question_id": f"{wr_id}-{c['key']}",
+                         "question": c["key"], "response": f"{marks[c['key']]:g}"})
+        for field in ("strength", "next"):
+            if (text := (r.get(f"writing_{field}") or "").strip()):
+                rows.append({**base, "section": FEEDBACK, "question_id": f"{wr_id}-{field}",
+                             "question": field, "response": text})
     return rows
 
 
@@ -173,9 +185,11 @@ def _fingerprint(test_id: str, rows: list[dict]) -> str:
     """Changes whenever anything printed on any report of this mock could change."""
     key = storage.load_key(test_id)
     h = hashlib.sha256(json.dumps(rows, sort_keys=True).encode())
-    h.update(json.dumps({"date": key.get("date"), "cutoffs": settings.SHOW_CUTOFFS}).encode())
+    h.update(json.dumps({"date": key.get("date"), "cutoffs": settings.SHOW_CUTOFFS,
+                         "style": settings.REPORT_STYLE}).encode())
     engine = settings.ENGINE_DIR
-    files = [engine / "generate_report.py", engine / "rules.py", engine / "assets" / "logo.png",
+    files = [engine / "generate_report.py", engine / "simple_report.py", engine / "templates_extra.py", engine / "tutor_tags.py",
+             engine / "cutoffs.py", engine / "rules.py", engine / "assets" / "logo.png",
              *sorted(settings.ENGINE_CONFIG_DIR.glob("*.csv")), *sorted(settings.ENGINE_BANKS_DIR.glob("*.csv"))]
     for p in files:
         if p.exists():
@@ -237,9 +251,18 @@ def build(test_id: str) -> dict:
         tmp = final.with_name("parent.building")
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True)
+        builder = eng.build_report
+        if settings.REPORT_STYLE == "simple":
+            from report_engine import simple_report
+            builder = simple_report.build_report
+        elif settings.REPORT_STYLE in ("cards", "letter", "sidebar"):
+            from functools import partial
+            from report_engine import templates_extra
+            builder = partial(templates_extra.build_report, style=settings.REPORT_STYLE)
         for sid in inp["students"]:
-            eng.build_report(sid, key["title"], None, inp=inp, path=str(tmp / f"{sid}.pdf"),
-                             show_cutoffs=settings.SHOW_CUTOFFS)
+            builder(sid, key["title"], None, inp=inp, path=str(tmp / f"{sid}.pdf"), show_cutoffs=settings.SHOW_CUTOFFS)
+        from report_engine import tutor_tags
+        tutor_tags.write(inp, str(tmp))   # tutors' per-question sub-skill tags; staff only, never emailed
         manifest = {"fingerprint": fp, "built_at": storage.now_iso(), "students": list(inp["students"]),
                     "class_size": len(inp["students"])}
         (tmp / "build.json").write_text(json.dumps(manifest, indent=2))

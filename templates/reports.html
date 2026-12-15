@@ -2,11 +2,13 @@
 {% block title %}Reports{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Reports</h1><p>Verified sheets appear here. Add the Writing mark, preview, approve, then email the approved ones.</p></div>
+  <div><h1>Reports</h1><p>Checked sheets appear here. Enter the Writing marks, open each report and read it, approve it, then email the approved ones.</p></div>
   {% set built = build and build.state == "ready" %}
   {% if test and rows %}
   <div class="row-actions head-actions">
     {% if built %}<a class="btn secondary" href="/reports/{{ test }}/download.zip">Download all (ZIP)</a>
+    <a class="btn secondary" href="/reports/{{ test }}/tutor/subskills.csv" title="For tutors: each student's sub-skills, right out of asked">Tutor sub-skills (CSV)</a>
+    <a class="btn secondary" href="/reports/{{ test }}/tutor/tags.csv" title="For tutors: every answer with its topic, sub-skill and skill">Tutor question tags (CSV)</a>
     {% else %}<button class="secondary" disabled title="Available once the reports are built">Download all (ZIP)</button>{% endif %}
     {% if n["approvable"] %}
     <form method="post" action="/reports/{{ test }}/approve-all"
@@ -69,11 +71,9 @@
         {% if r.sent_at %}<span class="sub">{{ r.sent_at[:16].replace("T", " ") }} → {{ r.sent_to }}</span>{% endif %}
         {% if r.send_error %}<span class="err">Failed: {{ r.send_error }}</span>{% endif %}</td>
     {% if settings.WRITING %}
-    <td class="writing-cell">{% if r.status == "Sent" %}<span class="num">{{ '%g'|format(r.writing_mark) if r.writing_mark is not none else '–' }}</span>
-        {% else %}<form method="post" action="/results/{{ r.test_id }}/{{ r.upload_id }}/writing" class="writing-form">
-          <input name="writing" value="{{ '%g'|format(r.writing_mark) if r.writing_mark is not none else '' }}" inputmode="decimal"
-                 aria-label="Writing mark for {{ s.name }}" placeholder="–" class="{{ 'warn-input' if r.writing_mark is none }}">
-          <button class="sm secondary" title="Save Writing mark">Save</button></form>{% endif %}</td>
+    <td class="writing-cell">{% if r.writing_mark is not none %}<span class="num"><strong>{{ '%g'|format(r.writing_mark) }}</strong><span class="muted">/{{ '%g'|format(settings.WRITING.marks) }}</span></span>
+        {% if r.status != "Sent" %}<a class="small" href="/review/{{ r.test_id }}/{{ r.upload_id }}#writing">Edit</a>{% endif %}
+        {% else %}<a class="btn sm warn-btn" href="/review/{{ r.test_id }}/{{ r.upload_id }}#writing">Enter Writing marks</a>{% endif %}</td>
     {% endif %}
     <td class="right"><div class="row-actions">
       {% if built %}<a class="btn secondary sm" href="{{ base }}/pdf" target="_blank">Report</a>
@@ -93,7 +93,7 @@
     </div></td>
   </tr>
   {% else %}
-  <tr><td colspan="4" class="empty">No verified sheets for this test yet. Check each sheet on the Scan page and press "Save and mark verified".</td></tr>
+  <tr><td colspan="4" class="empty">No checked sheets for this mock yet. Open each sheet on the Scan page and press "Save and mark verified".</td></tr>
   {% endfor %}
   </tbody>
 </table>

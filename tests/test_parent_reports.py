@@ -23,12 +23,12 @@ TEMPLATE = REAL / "examples" / "responses_TEMPLATE.csv"
 # Read off her sample PDFs (output/*_Mock1_Report.pdf in her zip): correct of 35 for Reading,
 # Quantitative, Abstract; section scores as printed; Writing; total; her band -> band now.
 HER_PDFS = {
-    "120101": ((26, 23, 21), (74, 66, 60), 64, 264, "Excellent", "Excellent"),   # Ava Thompson
-    "120102": ((28, 29, 23), (80, 83, 66), 72, 301, "Excellent", "Excellent"),   # Liam Chen
-    "120103": ((21, 16, 20), (60, 46, 57), 55, 218, "Very good", "Good"),        # Zara Patel
-    "120104": ((22, 21, 18), (63, 60, 51), 60, 234, "Very good", "Good"),        # Noah Williams
-    "120105": ((25, 28, 22), (71, 80, 63), 68, 282, "Excellent", "Excellent"),   # Isla Nguyen
-    "120106": ((21, 12, 15), (60, 34, 43), 48, 185, "Good", "Developing"),       # Ethan Brown
+    "120101": ((26, 23, 21), (74, 66, 60), 64, 264, "Excellent", "Likely well prepared"),      # Ava Thompson
+    "120102": ((28, 29, 23), (80, 83, 66), 72, 301, "Excellent", "Likely well prepared"),      # Liam Chen
+    "120103": ((21, 16, 20), (60, 46, 57), 55, 218, "Very good", "Alright, but needs significant improvement"),  # Zara
+    "120104": ((22, 21, 18), (63, 60, 51), 60, 234, "Very good", "Some improvement needed"),   # Noah Williams
+    "120105": ((25, 28, 22), (71, 80, 63), 68, 282, "Excellent", "Likely well prepared"),      # Isla Nguyen
+    "120106": ((21, 12, 15), (60, 34, 43), 48, 185, "Good", "Developing"),                     # Ethan Brown
 }
 HER_CLASS = {"Reading Comprehension": 68, "Quantitative Reasoning": 61, "Abstract Reasoning": 57, "Writing": 61}
 
@@ -44,9 +44,10 @@ class HerConfigTest(unittest.TestCase):
         with open(REAL / "config" / name, newline="", encoding="utf-8") as f:
             return list(csv.DictReader(f))
 
-    def test_three_bands_out_of_400_same_as_settings(self):
+    def test_four_bands_out_of_400_same_as_settings(self):
         bands = [(int(r["min_total"]), r["band"]) for r in self.read("score_bands.csv")]
-        self.assertEqual(bands, [(235, "Excellent"), (210, "Good"), (0, "Developing")])
+        self.assertEqual(bands, [(245, "Likely well prepared"), (220, "Some improvement needed"),
+                                 (200, "Alright, but needs significant improvement"), (0, "Developing")])
         self.assertEqual(bands, [(m, name) for m, name, _ in settings.BANDS])
 
     def test_header_kept_and_sample_writing_note_removed(self):
@@ -66,9 +67,12 @@ class HerConfigTest(unittest.TestCase):
         for old in ("SKILL_STRONG_PCT", "SKILL_WEAK_PCT", "SKILL_MIN_QUESTIONS"):
             self.assertFalse(hasattr(settings, old), old)
 
-    def test_cutoffs_setting_defaults_to_off(self):
-        self.assertFalse(settings.SHOW_CUTOFFS)
-        self.assertFalse(rules.SHOW_CUTOFFS)
+    def test_cutoffs_on_by_default_with_the_published_values(self):
+        self.assertTrue(rules.SHOW_CUTOFFS)
+        tiers = [(float(r["min_total"]), r["schools"]) for r in self.read("school_cutoffs.csv")]
+        self.assertEqual([t for t, _ in tiers], [249.33, 237.16, 228.95, 214.69])
+        self.assertIn("Perth Modern School (249.33)", tiers[0][1])
+        self.assertNotIn("Example", (REAL / "config" / "school_cutoffs.csv").read_text())
 
 
 @unittest.skipUnless(real_banks_present(), "her question banks are not in report_engine/banks/")
@@ -91,13 +95,11 @@ class HerSampleThroughTheEngineTest(unittest.TestCase):
                 self.assertEqual(tuple(round(a["scores"][s]) for s in secs), shown)
                 self.assertEqual((a["scores"]["Writing"], round(a["total"]), a["max_total"]), (writing, total, 400))
 
-    def test_totals_same_bands_changed_only_by_the_new_edges(self):
-        for sid, (_, _, _, total, her_band, band) in HER_PDFS.items():
+    def test_totals_same_bands_are_her_four(self):
+        for sid, (_, _, _, total, _, band) in HER_PDFS.items():
             with self.subTest(sid):
                 self.assertEqual(self.a[sid]["band"], band)
                 self.assertEqual(settings.band_for(self.a[sid]["total"])[0], band)
-                if her_band != band:   # Very good is gone; Good is now 210-234
-                    self.assertIn(her_band, ("Very good", "Good"))
 
     def test_class_averages(self):
         a = self.a["120101"]
@@ -117,8 +119,9 @@ class HerSampleThroughTheEngineTest(unittest.TestCase):
         """The web app's own marking (screen, correction sheet) agrees with her engine."""
         for sid, a in self.a.items():
             with self.subTest(sid):
-                result = {"questions": {q: {"answer": v, "flagged": False} for q, v in _answers(a).items()},
-                          "overrides": {}, "writing": a["scores"]["Writing"]}
+                result = support.set_writing({"questions": {q: {"answer": v, "flagged": False}
+                                                            for q, v in _answers(a).items()}, "overrides": {}},
+                                             a["scores"]["Writing"])
                 sc = marking.score(result, _key_from_bank(self.inp))
                 self.assertAlmostEqual(sc["total"], a["total"], places=0)
 
@@ -158,7 +161,13 @@ class ExporterTest(unittest.TestCase):
         with open(TEMPLATE, newline="", encoding="utf-8") as f:
             header = next(csv.reader(f))
         self.assertEqual(parent_reports.COLUMNS, header)
+        extra = (parent_reports.RUBRIC, parent_reports.FEEDBACK)
+        card = [r for r in rows if r["section"] in extra]
+        rows = [r for r in rows if r["section"] not in extra]
         self.assertEqual(len(rows), 3 * (3 * 35 + 1))
+        self.assertEqual(len(card), 3 * len(marking.writing_rubric()))       # no comments entered
+        ava_card = {r["question"]: r["response"] for r in card if r["student_id"] == "200001"}
+        self.assertEqual(sum(float(v) for v in ava_card.values()), 71.5)
         ava = [r for r in rows if r["student_id"] == "200001"]
         self.assertEqual(ava[0], {"mock": "Mock 1", "student_id": "200001", "student_name": "Ava Lee",
                                   "year_level": "Year 5", "section": "Reading Comprehension",
@@ -216,7 +225,7 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in out.glob("*.pdf")), ["200001.pdf", "200002.pdf", "200003.pdf"])
         self.assertEqual(parent_reports.status("mock_test_1")["state"], "ready")
         r = storage.load_result("mock_test_1", "u2")
-        r["writing"] = 80                                  # Cy's mark changes every class average
+        support.set_writing(r, 80)                         # Cy's mark changes every class average
         storage.save_result(r)
         self.assertEqual(parent_reports.status("mock_test_1")["state"], "stale")
         with self.assertRaises(parent_reports.Unavailable):
@@ -233,11 +242,11 @@ class BuildTest(unittest.TestCase):
 
     def test_last_writing_mark_starts_the_build(self):
         r = storage.load_result("mock_test_1", "u1")
-        r.pop("writing")
+        support.set_writing(r, None)
         storage.save_result(r)
         with mock.patch.object(parent_reports, "AUTO", True):
             self.assertEqual(parent_reports.status("mock_test_1")["state"], "waiting")
-            call(app.app, "POST", "/results/mock_test_1/u1/writing", {"writing": "66"})
+            call(app.app, "POST", "/results/mock_test_1/u1/writing", support.writing_form(66))
         self.assertEqual(parent_reports.status("mock_test_1")["state"], "ready")
 
     def test_bank_that_disagrees_with_the_key_is_refused(self):
@@ -301,14 +310,25 @@ class CutoffsHiddenTest(unittest.TestCase):
             support.add_student(sid, f"Kid {i}")
             support.make_result("mock_test_1", f"u{i}", sid, status="Verified", writing=60)
 
-    def test_cutoff_chart_hidden_by_default_and_shown_when_switched_on(self):
-        with mock.patch.object(eng, "chart_cutoffs", wraps=eng.chart_cutoffs) as chart:
-            parent_reports.build("mock_test_1")
-            self.assertEqual(chart.call_count, 0)
+    def test_cutoff_chart_shown_and_can_be_switched_off(self):
+        with mock.patch.object(eng._cutoffs, "draw", wraps=eng._cutoffs.draw) as chart:
             with mock.patch.object(settings, "SHOW_CUTOFFS", True):
+                parent_reports.build("mock_test_1")
+            self.assertEqual(chart.call_count, 3)
+            with mock.patch.object(settings, "SHOW_CUTOFFS", False):
                 self.assertEqual(parent_reports.status("mock_test_1")["state"], "stale")   # switch = rebuild
                 parent_reports.build("mock_test_1")
             self.assertEqual(chart.call_count, 3)
+
+    def test_where_the_score_sits(self):
+        from report_engine import cutoffs
+        schools = cutoffs.load_schools(str(REAL / "config"))
+        self.assertEqual(len(schools), 9)
+        s = lambda total: cutoffs.sentence({"first": "Ava", "total": total}, schools)   # noqa: E731
+        self.assertIn("above every cut-off", s(264))
+        self.assertIn("above the cut-off for 1 of the 9 schools", s(215))
+        self.assertIn("Duncraig SHS (223.92), <b>9 marks</b> away", s(215))
+        self.assertIn("nearest cut-off shown is Fremantle College (214.69), <b>6 marks</b> away", s(209))
 
     def test_goal_box_names_no_tier_when_hidden(self):
         cutoffs = [{"min_total": "300", "schools": "A"}, {"min_total": "250", "schools": "B"}]
@@ -340,7 +360,7 @@ class EndToEndTest(unittest.TestCase):
         r = next(r for r in storage.list_results("mock_test_1") if r.get("student_id") == "204517")
         self.assertEqual(r["status"], "Uploaded")
         res = call(app.app, "POST", f"/review/mock_test_1/{r['upload_id']}",
-                   {"student_id": "204517", "writing": "62.5", "action": "verify"})
+                   {"student_id": "204517", **support.writing_form(62.5), "action": "verify"})
         self.assertEqual(res.status, 303)
         r = storage.load_result("mock_test_1", r["upload_id"])
         self.assertEqual((r["status"], r["writing"]), ("Verified", 62.5))
@@ -365,7 +385,7 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(sum(q["res"] == "blank" for q in a["rows"]), 3)
         pdf = call(app.app, "GET", f"/reports/mock_test_1/{r['upload_id']}/pdf")
         self.assertEqual((pdf.status, pdf.body[:4]), (200, b"%PDF"))
-        self.assertEqual(pdf.body.count(b"/Type /Page\n"), 3)
+        self.assertGreaterEqual(pdf.body.count(b"/Type /Page\n"), 3)   # the Classic report flows: 3-5 pages
 
 
 if __name__ == "__main__":

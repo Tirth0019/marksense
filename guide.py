@@ -27,7 +27,7 @@ STATUSES = [
     ("Needs review", "The reader wasn't sure about something (an unclear bubble, the student ID, a duplicate). "
                      "Press <b>Fix</b> and sort it out."),
     ("Uploaded", "Read cleanly. A person still has to compare it with the photo: press <b>Check</b>."),
-    ("Verified", "A person checked every answer. Add the Writing mark; the report is built when the whole mock is ready."),
+    ("Verified", "A person checked every answer. Add the 5 Writing marks; the reports are built when the whole mock is ready."),
     ("Approved", "Report previewed and approved. It goes when you press Send or <b>Email approved</b>."),
     ("Sent", "Emailed to the parents. Changes now need a resend."),
     ("Retake photo", "The photo couldn't be read (corners missing, blurry, dark). Photograph the sheet again."),
@@ -72,12 +72,13 @@ def build_guide(out) -> None:
 
     steps = [
         ("Upload", "<b>Scan</b> › choose the mock › add photos."),
-        ("Check", "Open each sheet (<b>Fix</b> or <b>Check</b>). Compare every answer with the photo, choose an "
-                  "answer for each highlighted <b>?</b>, then <b>Save and mark verified</b>."),
-        ("Writing mark", "Type the Writing mark (out of 100) on the check page or on <b>Reports</b>. "
-                         "No report is built without it."),
+        ("Check", "The <b>Dashboard</b> says what to do next. Open each sheet: answer the questions under "
+                  "<b>Decide these first</b>, compare the rest with the photo, then <b>Save and mark verified</b>."),
+        ("Writing marks", "On the same check page, type the <b>5 Writing marks</b> (each out of 20: ideas, organisation, "
+                          "vocabulary, grammar, task). Strength and Next improvement are optional and print on the "
+                          "report. No report is built until all 5 are in."),
         ("Approve", "Once <b>every</b> sheet of the mock is checked and has its Writing mark, <b>Reports</b> "
-                    "builds all the reports together (about a second each, refresh). Preview › <b>Approve</b>."),
+                    "builds all the reports together (about a second each, refresh). Open each report, read it › <b>Approve</b>."),
         ("Email", "<b>Email approved</b> sends only approved reports, to both parents. "
                   "Or <b>Download all (ZIP)</b>: every report, plus correction sheets for staff."),
     ]

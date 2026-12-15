@@ -10,4 +10,8 @@ for p in data students.csv answer_keys report_engine/config report_engine/banks 
 mkdir -p /backups && chmod 700 /backups
 tar czf "/backups/marksense-$(date +%F).tar.gz" "${items[@]}"
 find /backups -name 'marksense-*.tar.gz' -mtime +14 -delete
+# A readable "last good backup" stamp, so the go-live check (run as the app user) can see a
+# backup exists without being able to read the backups themselves.
+mkdir -p /var/lib/marksense-backup && chmod 755 /var/lib/marksense-backup
+( umask 022; echo "$(date -Is) marksense-$(date +%F).tar.gz" > /var/lib/marksense-backup/last-ok )
 echo "$(date -Is) backup ok (${items[*]})"

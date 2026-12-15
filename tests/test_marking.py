@@ -203,9 +203,14 @@ class MockOrderTest(unittest.TestCase):
         self.assertEqual(settings.max_total(), 400)
         self.assertEqual([s["label"] for s in settings.SECTIONS] + [settings.WRITING["label"]],
                          ["Reading Comprehension", "Quantitative Reasoning", "Abstract Reasoning", "Writing"])
-        # judged on the printed (rounded) total: 234.6 prints "235", so it is Excellent
-        self.assertEqual([settings.band_for(t)[0] for t in (235, 234.6, 234.5, 234.4, 210, 209.5, 209.4)],
-                         ["Excellent", "Excellent", "Good", "Good", "Good", "Good", "Developing"])
+        # her four bands, judged on the printed (rounded) total: 244.6 prints "245"
+        W, S, A, D = ("Likely well prepared", "Some improvement needed",
+                      "Alright, but needs significant improvement", "Developing")
+        self.assertEqual([settings.band_for(t)[0] for t in (400, 245, 244.6, 244.4, 220, 219.4, 200, 199.6, 199.4, 0)],
+                         [W, W, W, S, S, A, A, A, D, D])
+        self.assertTrue(settings.bands_match_report())
+        for old in ("Excellent", "Good", "Concerning"):
+            self.assertNotIn(old, [name for _, name, _ in settings.BANDS])
 
 
 if __name__ == "__main__":

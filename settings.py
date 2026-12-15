@@ -33,8 +33,9 @@ CENTRE_NAME = "Strive to Thrive"
 CENTRE_TAGLINE = "Your Journey to Success"
 LOGO_FILE = BASE_DIR / "static" / "logo.jpg"   # full logo, approx 2.1 : 1
 LOGO_ASPECT = 588 / 282
-BRAND_COLOUR = "#002C45"     # navy (flyer header)
-ACCENT_COLOUR = "#F8943A"    # orange (logo)
+BRAND_COLOUR = "#243162"     # Deep Navy (her palette, Dec 2026)
+ACCENT_COLOUR = "#F5953E"    # Vibrant Orange
+LINK_COLOUR = "#376BDF"      # Bright Blue
 HIGHLIGHT_COLOUR = "#F5B731" # yellow badge
 CENTRE_WEBSITE = "strivetothrive.com.au"
 CENTRE_PHONE = "0485 026 470"
@@ -57,6 +58,19 @@ SECTIONS = [
 ]
 # Writing is marked by hand and typed in by a tutor. Set WRITING = None if a mock has none.
 WRITING = {"code": "WR", "label": "Writing", "marks": 100}
+
+
+def load_writing_rubric() -> list[dict]:
+    """The Writing criteria (key, label, max) from report_engine/config/writing_rubric.csv, shared with
+    the parent report. The Writing mark = the sum of the criteria. Empty file = one plain Writing mark.
+    Swap in the centre's real rubric by editing that CSV: no code change (maxima must add up to WRITING marks)."""
+    import csv
+    path = ENGINE_CONFIG_DIR / "writing_rubric.csv"
+    if not path.exists():
+        return []
+    with open(path, newline="", encoding="utf-8") as f:
+        return [{"key": r["key"].strip(), "label": r["criterion"].strip(), "max": float(r["max"])}
+                for r in csv.DictReader(f) if r.get("key", "").strip()]
 # CONFIRMED by the client (2026-12-09): RC, QR and AR are each correct / 35 x 100; Writing is
 # out of 100, entered by hand. Every question is worth the same, no negative marking, blank = 0.
 SCORING_CONFIRMED = True
@@ -69,21 +83,34 @@ def max_total() -> float:
     return sum(s["marks"] for s in SECTIONS) + (WRITING["marks"] if WRITING else 0)
 
 
-# --- Overall rating bands (her 3 bands, CONFIRMED 2026-12-09) ---------------
-# Excellent 235+, Good 210-234, Developing below 210, on the total out of 400 as printed (rounded: 234.6 -> 235).
+# --- Overall rating bands (her 4 bands, CONFIRMED in her December 2026 feedback) ---------------
+# 245+ Likely well prepared, 220-244 Some improvement needed, 200-219 Alright, but needs significant
+# improvement, under 200 Developing; on the total out of 400 as printed (rounded: 244.6 -> 245).
 # The parent report reads report_engine/config/score_bands.csv; a test keeps the two identical.
 BANDS_CONFIRMED = True
 BANDS_OUT_OF = 400
 BANDS = [  # (minimum total, label, pill colour)
-    (235, "Excellent", "#D9F5E3"),
-    (210, "Good", "#DCEBFF"),
-    (0, "Developing", "#FFF1C7"),
+    (245, "Likely well prepared", "#DDF3E6"),
+    (220, "Some improvement needed", "#E3EAFB"),
+    (200, "Alright, but needs significant improvement", "#FDEBD8"),
+    (0, "Developing", "#F3E3E3"),
 ]
+
+
+def bands_match_report() -> bool:
+    """settings.BANDS and the parent report's score_bands.csv say the same thing."""
+    import csv
+    try:
+        with open(ENGINE_CONFIG_DIR / "score_bands.csv", newline="", encoding="utf-8") as f:
+            report = [(int(r["min_total"]), r["band"]) for r in csv.DictReader(f)]
+    except (OSError, KeyError, ValueError):
+        return False
+    return sorted(report, reverse=True) == [(m, name) for m, name, _ in BANDS]
 
 
 def band_for(total: float, out_of: float | None = None) -> tuple[str, str]:
     """Band for a score out of `out_of` (default: the whole test), judged on the total as printed
-    (rounded, report_engine.rules.shown_total), so "235" on a report is never "Good"."""
+    (rounded, report_engine.rules.shown_total), so a printed "245" is never the band below."""
     from report_engine.rules import shown_total
     scaled = shown_total(total * BANDS_OUT_OF / (out_of or max_total()))
     for minimum, label, colour in BANDS:
@@ -99,9 +126,16 @@ RECURRING_MIN_MOCKS = 2   # "Needs focus" in at least this many mocks = a recurr
 
 # --- Parent report -------------------------------------------------------------
 # School cut-offs on the report (chart, "marks to the next tier", tier in the goal box). Off: her
-# cut-off values are only examples. Turn on with SHOW_CUTOFFS=on in /etc/marksense.env once the
-# centre has set real ones in report_engine/config/school_cutoffs.csv.
-SHOW_CUTOFFS = os.environ.get("SHOW_CUTOFFS", "").strip().lower() in ("1", "on", "true", "yes")
+# On by default: report_engine/config/school_cutoffs.csv holds the published 2027 Year 7 entry cut-offs
+# (DoE Round 1). Turn off with SHOW_CUTOFFS=off in /etc/marksense.env.
+SHOW_CUTOFFS = os.environ.get("SHOW_CUTOFFS", "on").strip().lower() in ("1", "on", "true", "yes")
+# Which parent report: "full" (5 pages, every chart), "simple" (Classic: clean document),
+# "cards" (Dashboard), "letter" (a letter to the parent) or "sidebar" (Scorecard with a navy sidebar).
+REPORT_STYLES = ("full", "simple", "cards", "letter", "sidebar")
+# The client chose "simple" (Classic) on 15 Dec 2026: it is the default, no server setting needed.
+REPORT_STYLE = os.environ.get("REPORT_STYLE", "simple").strip().lower()
+if REPORT_STYLE not in REPORT_STYLES:
+    REPORT_STYLE = "simple"
 YEAR_LEVELS = ["Year 4", "Year 5"]   # printed on the report; both years sit the same papers
 
 

@@ -1,0 +1,863 @@
+"""
+The simple parent report (REPORT_STYLE = simple): a clean, document-style report written to the parent.
+
+Laid out like a printed progress report: a navy header with the student's details, then sections that
+flow from page to page (ReportLab platypus), in Carlito (the Calibri-compatible font in assets/fonts).
+
+  Overall result     total, band and a short personal summary, then a score tile per section
+  Skills and topics  Reading and Abstract by skill, Quantitative by topic (chapter), no sub-skills
+  Easy, medium, hard a small table
+  Strengths and focus areas, What to work on, This week's plan (one task per focus area)
+  (redo_section and config/redo_links.csv: online redo links, not shown for now)
+  From Strive to Thrive: the free tips booklet (link), why Strive to Thrive, a call to talk, the signature
+
+Sub-skills (the banks' subtopic column) are not in the parent report: tutors get them per question in
+the tutor tags CSV that is built with the reports (report_engine/tutor_tags.py).
+
+Quantitative Reasoning is reported by TOPIC (Data Interpretation, Ratio & Proportion, ...), with
+descriptions, tips and practice tasks in config/qr_topics.csv. Reading and Abstract stay by skill
+(config/skill_descriptions.csv short names, tips.csv, weekly_plan.csv).
+"""
+import os
+
+from reportlab.lib.colors import HexColor, white
+from reportlab.lib.enums import TA_RIGHT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.platypus import (CondPageBreak, Flowable, Image, KeepTogether, Paragraph, SimpleDocTemplate,
+                                Spacer, Table, TableStyle)
+
+try:
+    from report_engine import cutoffs as cut
+    from report_engine import generate_report as base
+    from report_engine.rules import DEVELOPING_FROM, MIN_Q, PLAN_TASKS, SHOW_CUTOFFS, STRONG_FROM
+except ImportError:
+    import cutoffs as cut
+    import generate_report as base
+    from rules import DEVELOPING_FROM, MIN_Q, PLAN_TASKS, SHOW_CUTOFFS, STRONG_FROM
+
+NAVY, ORANGE = base.NAVY, base.ORANGE
+INK, MUTED, FAINT, LINE = '#1F2433', '#5F6676', '#8A90A0', '#E4E6EC'
+NAVY_SOFT, GREEN, GREEN_SOFT = '#EEF1F8', '#1F7A45', '#EAF6EE'
+ORANGE_TXT, ORANGE_SOFT, AMBER, AMBER_SOFT = '#A8540F', '#FFF3E6', '#8A5A00', '#FDF3D7'
+PAGES = None   # the simple report flows: as many pages as it needs (usually 3)
+QR = 'Quantitative Reasoning'
+SHORT = {'Reading Comprehension': 'Reading', QR: 'Quantitative', 'Abstract Reasoning': 'Abstract',
+         'Writing': 'Writing'}
+MG = 46
+W = A4[0] - 2 * MG
+
+
+def F():
+    return base.FONT
+
+
+def B():
+    return base.BOLD
+
+
+def I():
+    return base.ITALIC
+
+
+def _nospace(c):
+    """Character spacing (Tc) outlives a text object: reset it so later text is not spaced out."""
+    z = c.beginText()
+    z.setCharSpace(0)
+    c.drawText(z)
+
+
+def esc(t):
+    return base.esc(t)
+
+
+def st(size=10, col=INK, lead=None, font=None, align=0, after=0):
+    return ParagraphStyle('s', fontName=font or F(), fontSize=size, leading=lead or size * 1.38,
+                          textColor=HexColor(col), alignment=align, spaceAfter=after)
+
+
+# ---------------------------------------------------------------- data: skills, and QR by topic
+def load_topics(config_dir):
+    rows = base.read_optional(os.path.join(config_dir, 'qr_topics.csv'))
+    return {r['topic']: r for r in rows}
+
+
+def areas(a, inp):
+    """Reading and Abstract by skill, Quantitative by topic. Each: section, name (as printed), n, right, lost,
+    pct, lost_q, description, tip, task."""
+    topics = inp.get('qr_topics') or {}
+    out = []
+    for sec, _ in inp['sections']:
+        key = 'topic' if sec == QR else 'skill'
+        for g in base.group([x for x in a['rows'] if x['section'] == sec], key):
+            if sec == QR:
+                t = topics.get(g['name'], {})
+                g.update(label=g['name'], description=t.get('description', ''), tip=t.get('tip', ''),
+                         task=t.get('task', ''))
+            else:
+                k = (sec, g['name'])
+                g.update(label=(inp.get('shorts') or {}).get(k, g['name']),
+                         description=(inp.get('descriptions') or {}).get(k, ''),
+                         tip=(inp.get('tips') or {}).get(k, ''),
+                         task=((inp.get('plan') or {}).get('skill') or {}).get(k, ''))
+            out.append(g)
+    return out
+
+
+def level(pct, n):
+    """(tag text, text colour, background) for a skill or topic; None when there are too few questions."""
+    if n < MIN_Q:
+        return None
+    if pct >= STRONG_FROM:
+        return ('STRONG', GREEN, GREEN_SOFT)
+    if pct >= DEVELOPING_FROM:
+        return ('BUILDING', AMBER, AMBER_SOFT)
+    return ('NEEDS FOCUS', ORANGE_TXT, ORANGE_SOFT)
+
+
+def section_level(score):
+    return level(score, MIN_Q)
+
+
+def plan(a, inp, focus):
+    """One task per focus area, in the same order, so the plan matches 'What to work on'.
+    'Finish every section' comes first when blanks cost marks. Writing has its own next step in its section."""
+    p = inp.get('plan') or {}
+    tasks = []
+    if a['many_blanks'] and p.get('finish'):
+        tasks.append(('Finish every section', p['finish']))
+    for f in focus:
+        tasks.append((f['label'], f['task'] or p.get('default', '')))
+    if not focus and p.get('default'):
+        tasks.append(('Practice paper', p['default']))
+    return [t for t in tasks if t[1]]
+
+
+# ---------------------------------------------------------------- small drawn pieces
+SEC_COL = {'Reading Comprehension': NAVY, QR: '#376BDF', 'Abstract Reasoning': ORANGE, 'Writing': '#7E89B8'}
+SEC_TXT = {'Reading Comprehension': NAVY, QR: '#376BDF', 'Abstract Reasoning': '#C46A16', 'Writing': '#5E6A9E'}
+
+
+def score_tiles(a, inp, width, counts=True):
+    """A tile per section: name, score out of 100, how many right (and wrong / blank), a bar. Writing: score only."""
+    gap = 10
+    tw = (width - 3 * gap) / 4
+    tiles = []
+    for sec in [s_ for s_, _ in inp['sections']] + ['Writing']:
+        score = a['scores'][sec]
+        if sec == 'Writing':
+            sub = [Paragraph('&nbsp;', st(11, MUTED, 14))] + ([Paragraph('&nbsp;', st(10, FAINT, 13))] if counts else [])
+        else:
+            k = a['counts'][sec]
+            sub = [Paragraph(f"{k['right']} of 35 right", st(11, MUTED, 14))]
+            if counts:
+                sub.append(Paragraph(f"{k['wrong']} wrong · {k['blank']} blank", st(10, FAINT, 13)))
+        inner = [Paragraph(f"<b>{SHORT[sec].upper()}</b>", st(9, SEC_TXT[sec], 11)), Spacer(1, 6),
+                 Paragraph(f"<b>{score:.0f}</b><font size=11 color='{FAINT}'> /100</font>", st(28, INK, 31)),
+                 Spacer(1, 2), *sub, Spacer(1, 7), Bar(score / 100, tw - 26, SEC_COL[sec], 6)]
+        t = Table([[inner]], colWidths=[tw])
+        t.setStyle(TableStyle([('BOX', (0, 0), (-1, -1), 0.8, HexColor(LINE)), ('ROUNDEDCORNERS', [8, 8, 8, 8]),
+                               ('LINEABOVE', (0, 0), (-1, 0), 4, HexColor(SEC_COL[sec])),
+                               ('LEFTPADDING', (0, 0), (-1, -1), 13), ('RIGHTPADDING', (0, 0), (-1, -1), 13),
+                               ('TOPPADDING', (0, 0), (-1, -1), 12), ('BOTTOMPADDING', (0, 0), (-1, -1), 13)]))
+        tiles.append(t)
+    row = Table([[tiles[0], '', tiles[1], '', tiles[2], '', tiles[3]]], colWidths=[tw, gap, tw, gap, tw, gap, tw])
+    row.setStyle(TableStyle([('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+                             ('TOPPADDING', (0, 0), (-1, -1), 0), ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+                             ('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+    return row
+
+
+def redo_section(a, inp, width):
+    """Redo the test online: per section, the link and the questions to look at again (wrong or blank)."""
+    links = inp.get('redo') or {}
+    if not links:
+        return []
+    first = esc(a['first'])
+    rows = []
+    for sec, _ in inp['sections']:
+        url = links.get(sec)
+        if not url:
+            continue
+        missed = [x['question'] for x in a['rows'] if x['section'] == sec and x['res'] != 'right']
+        missed = sorted(missed, key=int)
+        what = (f"Look again at Q{', Q'.join(missed)}" if missed else 'Every question right: redo it for speed.')
+        btn = Table([[Paragraph(f"<link href='{esc(url)}' color='{NAVY}'><b>Redo online  →</b></link>",
+                                st(11.5, NAVY, 14))]], colWidths=[118])
+        btn.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), HexColor(ORANGE)), ('ROUNDEDCORNERS', [11, 11, 11, 11]),
+                                 ('LEFTPADDING', (0, 0), (-1, -1), 12), ('TOPPADDING', (0, 0), (-1, -1), 5),
+                                 ('BOTTOMPADDING', (0, 0), (-1, -1), 6)]))
+        rows.append([[Paragraph(f"<b>{sec}</b>", st(12, INK, 15)), Spacer(1, 1), Paragraph(what, st(10.5, MUTED, 13.5))], btn])
+    if not rows:
+        return []
+    t = Table(rows, colWidths=[width - 130, 130])
+    t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('LINEBELOW', (0, 0), (-1, -1), 0.5, HexColor(LINE)),
+                           ('TOPPADDING', (0, 0), (-1, -1), 6), ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+                           ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+                           ('ALIGN', (1, 0), (1, -1), 'RIGHT')]))
+    return [KeepTogether([Label('Redo the test online'), Spacer(1, 4),
+                          Paragraph(f"The same papers {first} sat, online. Redo each one at home, then check the "
+                                    f"questions below first.", st(12, MUTED, 16)), Spacer(1, 2), t]), Spacer(1, 16)]
+
+
+class LinkButton(Flowable):
+    """A rounded orange button; the whole button is clickable (not just its words)."""
+
+    def __init__(self, text, url, width=210, height=26, size=12):
+        super().__init__()
+        self.text, self.url, self.w, self.h, self.size = text, url, width, height, size
+        self.hAlign = 'LEFT'
+
+    def wrap(self, aw, ah):
+        return self.w, self.h
+
+    def draw(self):
+        c = self.canv
+        c.setFillColor(HexColor(ORANGE))
+        c.roundRect(0, 0, self.w, self.h, self.h / 2, stroke=0, fill=1)
+        c.setFillColor(HexColor(NAVY))
+        c.setFont(B(), self.size)
+        c.drawString(14, self.h / 2 - self.size * 0.35, self.text)
+        if self.url:
+            c.linkURL(self.url, (0, 0, self.w, self.h), relative=1, thickness=0)
+
+
+def tel(phone):
+    return 'tel:' + ''.join(ch for ch in phone if ch.isdigit() or ch == '+')
+
+
+class Label(Flowable):
+    """A section label: orange dot, spaced capitals, a thin rule under it."""
+
+    def __init__(self, text):
+        super().__init__()
+        self.text = text.upper()
+        self.keepWithNext = True   # a heading never sits alone at the bottom of a page
+
+    def wrap(self, aw, ah):
+        self.width = aw
+        return aw, 24
+
+    def draw(self):
+        c = self.canv
+        c.setFillColor(HexColor(ORANGE))
+        c.circle(3, 12.5, 2.6, stroke=0, fill=1)
+        t = c.beginText(12, 9.5)
+        t.setFont(B(), 9.5)
+        t.setCharSpace(1.6)
+        t.setFillColor(HexColor(NAVY))
+        t.textLine(self.text)
+        c.drawText(t)
+        _nospace(c)
+        c.setStrokeColor(HexColor(LINE))
+        c.setLineWidth(0.8)
+        c.line(0, 1, self.width, 1)
+
+
+def KeepNext(h):
+    sp = Spacer(1, h)
+    sp.keepWithNext = True
+    return sp
+
+
+def KeepNextPara(*args, **kw):
+    p = Paragraph(*args, **kw)
+    p.keepWithNext = True
+    return p
+
+
+class Pill(Flowable):
+    def __init__(self, text, fg, bg, size=8):
+        super().__init__()
+        self.text, self.fg, self.bg, self.size = text, fg, bg, size
+
+    def wrap(self, aw, ah):
+        from reportlab.pdfbase.pdfmetrics import stringWidth
+        self.w = stringWidth(self.text, B(), self.size) + 1.0 * len(self.text) + 14
+        return self.w, self.size + 8
+
+    def draw(self):
+        c = self.canv
+        c.setFillColor(HexColor(self.bg))
+        c.roundRect(0, 0, self.w, self.size + 8, (self.size + 8) / 2, stroke=0, fill=1)
+        t = c.beginText(7, 4.6)
+        t.setFont(B(), self.size)
+        t.setCharSpace(1.0)
+        t.setFillColor(HexColor(self.fg))
+        t.textLine(self.text)
+        c.drawText(t)
+        _nospace(c)
+
+
+class Bar(Flowable):
+    def __init__(self, frac, width, col=NAVY, h=5):
+        super().__init__()
+        self.frac, self.bw, self.col, self.h = max(0.0, min(1.0, frac)), width, col, h
+
+    def wrap(self, aw, ah):
+        return self.bw, self.h + 2
+
+    def draw(self):
+        c = self.canv
+        c.setFillColor(HexColor('#E9EBF1'))
+        c.roundRect(0, 1, self.bw, self.h, self.h / 2, stroke=0, fill=1)
+        if self.frac > 0:
+            c.setFillColor(HexColor(self.col))
+            c.roundRect(0, 1, max(self.h, self.bw * self.frac), self.h, self.h / 2, stroke=0, fill=1)
+
+
+class Number(Flowable):
+    """A numbered circle: outlined orange (things to work on) or filled navy (plan)."""
+
+    def __init__(self, n, filled=False):
+        super().__init__()
+        self.n, self.filled = n, filled
+
+    def wrap(self, aw, ah):
+        return 20, 18
+
+    def draw(self):
+        c = self.canv
+        if self.filled:
+            c.setFillColor(HexColor(NAVY))
+            c.circle(9, 9, 8.5, stroke=0, fill=1)
+            c.setFillColor(white)
+        else:
+            c.setStrokeColor(HexColor(ORANGE))
+            c.setLineWidth(1)
+            c.setFillColor(white)
+            c.circle(9, 9, 8.5, stroke=1, fill=1)
+            c.setFillColor(HexColor(ORANGE_TXT))
+        c.setFont(B(), 9)
+        c.drawCentredString(9, 5.8, str(self.n))
+
+
+def radar_image(crit, size=230):
+    """Spider chart of the Writing criteria (share of each criterion's marks), as a ReportLab Image."""
+    import io
+    import math
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    labels = [f"{lab.replace(' and ', ' &' + chr(10), 1)}{chr(10)}{m:g}/{t:g}" for lab, m, t in crit]
+    vals = [m / t for _, m, t in crit]
+    n = len(vals)
+    ang = [2 * math.pi * i / n for i in range(n)]          # 0 .. 2pi: the full circle
+    fig = plt.figure(figsize=(3.4, 3.3))
+    ax = fig.add_subplot(111, polar=True)
+    ax.set_theta_offset(math.pi / 2)                         # first criterion at the top
+    ax.set_theta_direction(-1)                               # then clockwise
+    ax.set_thetalim(0, 2 * math.pi)
+    ax.plot(ang + ang[:1], vals + vals[:1], color=NAVY, lw=2)
+    ax.fill(ang + ang[:1], vals + vals[:1], color=NAVY, alpha=0.16)
+    ax.scatter(ang, vals, s=40, color=ORANGE, zorder=3, edgecolors='white', linewidths=0.8)
+    ax.set_ylim(0, 1)
+    ax.set_yticks([0.25, 0.5, 0.75, 1])
+    ax.set_yticklabels([])
+    ax.set_xticks(ang)
+    ax.set_xticklabels(labels, fontsize=11, color=INK, linespacing=1.15)
+    ax.tick_params(axis='x', pad=14)
+    ax.grid(color='#DADDE6', lw=0.8)
+    ax.spines['polar'].set_color('#DADDE6')
+    buf = io.BytesIO()
+    fig.savefig(buf, format='png', dpi=220, bbox_inches='tight', transparent=True)
+    plt.close(fig)
+    buf.seek(0)
+    img = Image(buf)
+    k = size / max(img.imageWidth, img.imageHeight)
+    img.drawWidth, img.drawHeight = img.imageWidth * k, img.imageHeight * k
+    return img
+
+
+def writing_section(a, inp):
+    """The Writing section: spider chart of the rubric, the marks, what went well and the next step."""
+    d = a['writing_detail'] or {}
+    crit = [c for c in d.get('criteria', []) if c[1] is not None]
+    if not crit:
+        return []
+    rows = [[Paragraph(esc(lab), st(12, INK, 15)), Paragraph(f"<b>{m:g}</b> / {t:g}", st(12, INK, 15, align=TA_RIGHT))]
+            for lab, m, t in crit]
+    rows.append([Paragraph('<b>Writing total</b>', st(12, NAVY, 15)),
+                 Paragraph(f"<b>{a['scores']['Writing']:g}</b> / 100", st(12, NAVY, 15, align=TA_RIGHT))])
+    marks = Table(rows, colWidths=[180, 70])
+    marks.setStyle(TableStyle([('LINEBELOW', (0, 0), (-1, -2), 0.5, HexColor(LINE)),
+                               ('LINEABOVE', (0, -1), (-1, -1), 0.9, HexColor(NAVY)),
+                               ('TOPPADDING', (0, 0), (-1, -1), 4), ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+                               ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
+    side = [marks, Spacer(1, 10)]
+    for lab, k in (('What went well', 'strength'), ('Next step', 'next')):
+        if d.get(k):
+            side += [Paragraph(f"<b>{lab}:</b> {esc(d[k])}", st(12, INK, 16.5)), Spacer(1, 6)]
+    t = Table([[radar_image(crit, 245), side]], colWidths=[W - 255, 255])
+    t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('LEFTPADDING', (0, 0), (-1, -1), 0),
+                           ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
+    return [KeepTogether([Label('Writing'), Spacer(1, 4), t]), Spacer(1, 18)]
+
+
+class AnswerCircles(Flowable):
+    """Every answer as a circle (green right, red wrong, white blank), drawn in the report's own font."""
+
+    ROW, TOP, AXIS = 19, 14, 14
+
+    def __init__(self, a, sections, r=3.6, lab_w=78, dark=False):
+        super().__init__()
+        self.a, self.sections, self.r, self.lab_w, self.dark = a, sections, r, lab_w, dark
+
+    def wrap(self, aw, ah):
+        self.width = aw
+        self.h = self.TOP + self.ROW * len(self.sections) + self.AXIS
+        return aw, self.h
+
+    def draw(self):
+        from report_engine.rules import LATE_FROM, QUESTIONS_PER_SECTION as NQ
+        c, a = self.canv, self.a
+        lab_w, r = self.lab_w, self.r
+        step = (self.width - lab_w - 8) / NQ
+        x0 = lab_w + step / 2
+
+        def X(q):
+            return x0 + (q - 1) * step
+        top = self.h - self.TOP
+        bottom = self.AXIS
+        c.setFillColor(HexColor('#FEF1E4'))
+        c.rect(X(LATE_FROM) - step / 2, bottom - 2, (NQ - LATE_FROM + 1) * step, top - bottom + 4, stroke=0, fill=1)
+        c.setFont(F(), 8.5)
+        c.setFillColor(HexColor(FAINT))
+        c.drawCentredString((X(LATE_FROM) + X(NQ)) / 2, top + 3, 'last 8 questions')
+        fill = {'right': '#2E9E5B', 'wrong': '#D9534F', 'blank': '#FFFFFF'}
+        for i, (sec, _) in enumerate(self.sections):
+            y = top - self.ROW * i - self.ROW / 2
+            c.setFont(B(), 10.5 if lab_w >= 70 else 9)
+            c.setFillColor(HexColor(INK))
+            c.drawString(0, y - 3.5, SHORT[sec])
+            for x in a['rows']:
+                if x['section'] != sec:
+                    continue
+                c.setFillColor(HexColor(fill[x['res']]))
+                c.setStrokeColor(HexColor('#8A92A6' if x['res'] == 'blank' else fill[x['res']]))
+                c.setLineWidth(0.8)
+                c.circle(X(int(x['question'])), y, r, stroke=1, fill=1)
+        c.setFont(F(), 8.5)
+        c.setFillColor(HexColor(FAINT))
+        for q in (1, 5, 10, 15, 20, 25, 30, 35):
+            c.drawCentredString(X(q), 2, str(q))
+
+
+class CutoffChart(Flowable):
+    """The student's total against the school cut-off tiers, with a compass on the student's mark."""
+
+    def __init__(self, a, tiers):
+        super().__init__()
+        self.a, self.tiers = a, tiers
+
+    def wrap(self, aw, ah):
+        self.width = aw
+        return aw, cut.chart_height()
+
+    def draw(self):
+        cut.draw(self.canv, 0, cut.chart_height(), self.width, self.a, self.tiers, F(), B())
+
+
+class Header(Flowable):
+    """Navy block: logo, centre name, report tag, then the student's details in four columns."""
+
+    def __init__(self, a, inp):
+        super().__init__()
+        self.a, self.inp = a, inp
+
+    def wrap(self, aw, ah):
+        self.width = aw
+        return aw, 112
+
+    def draw(self):
+        c, a, inp = self.canv, self.a, self.inp
+        centre = inp['centre']
+        w, h = self.width, 112
+        c.setFillColor(HexColor(NAVY))
+        c.roundRect(0, 0, w, h, 6, stroke=0, fill=1)
+        logo = os.path.join(base.HERE, centre.get('logo', ''))
+        x = 16
+        if centre.get('logo') and os.path.exists(logo):
+            c.setFillColor(white)
+            c.roundRect(16, h - 50, 74, 36, 5, stroke=0, fill=1)
+            c.drawImage(logo, 20, h - 47, 66, 30, preserveAspectRatio=True, mask='auto')
+            x = 102
+        c.setFillColor(white)
+        c.setFont(B(), 13)
+        c.drawString(x, h - 29, centre.get('centre_name', 'Strive to Thrive'))
+        t = c.beginText(x, h - 42)
+        t.setFont(F(), 7)
+        t.setCharSpace(1.4)
+        t.setFillColor(HexColor('#B9C0DA'))
+        t.textLine((centre.get('tagline') or '').upper())
+        c.drawText(t)
+        _nospace(c)
+        tag = f"{inp['mock']} REPORT".upper()
+        from reportlab.pdfbase.pdfmetrics import stringWidth
+        tw = stringWidth(tag, B(), 7.5) + 1.2 * len(tag) + 18
+        c.setFillColor(HexColor(ORANGE))
+        c.roundRect(w - 16 - tw, h - 38, tw, 16, 8, stroke=0, fill=1)
+        t = c.beginText(w - 16 - tw + 9, h - 33)
+        t.setFont(B(), 7.5)
+        t.setCharSpace(1.2)
+        t.setFillColor(HexColor(NAVY))
+        t.textLine(tag)
+        c.drawText(t)
+        _nospace(c)
+        c.setStrokeColor(HexColor('#3A4677'))
+        c.setLineWidth(0.8)
+        c.line(16, h - 62, w - 16, h - 62)
+        cols = [('Student', a['name']), ('Year', a['year']), ('Test', centre.get('test_name', '')),
+                ('Date', inp['mock_info']['date'])]
+        cw = (w - 32) / 4
+        for i, (lab, val) in enumerate(cols):
+            xx = 16 + i * cw
+            t = c.beginText(xx, h - 80)
+            t.setFont(F(), 6.8)
+            t.setCharSpace(1.3)
+            t.setFillColor(HexColor('#9EA6C6'))
+            t.textLine(lab.upper())
+            c.drawText(t)
+            _nospace(c)
+            c.setFillColor(white)
+            size = 10
+            while stringWidth(val, B(), size) > cw - 8 and size > 7:
+                size -= 0.5
+            c.setFont(B(), size)
+            c.drawString(xx, h - 96, val)
+
+
+# ---------------------------------------------------------------- the report
+def summary(a, inp, ar):
+    first = esc(a['first'])
+    secs = [(s, a['scores'][s]) for s, _ in inp['sections']]
+    best, worst = max(secs, key=lambda t: t[1]), min(secs, key=lambda t: t[1])
+    answered = sum(a['counts'][s]['answered'] for s, _ in inp['sections'])
+    band = next((b for b in inp['bands'] if b['band'] == a['band']), {})
+    text = (f"{first} scored {a['total']:.0f} out of {a['max_total']}. {first}'s strongest section was "
+            f"{best[0]} ({best[1]:.0f}/100), and {worst[0]} ({worst[1]:.0f}/100) is where practice will help most. ")
+    msg = (band.get('message') or '').replace('{first}', first).replace('page 3', 'this report')
+    msg = msg.replace('on the next pages', 'in this report')
+    total_q = 35 * len(secs)
+    if answered < total_q:
+        text += f"{first} answered {answered} of the {total_q} multiple-choice questions. "
+    return text + msg
+
+
+def section_sentence(a, inp, sec, ar):
+    k = a['counts'][sec]
+    out = f"{k['right']} of 35 right, {k['wrong']} wrong"
+    return out + (f", {k['blank']} left blank." if k['blank'] else ".")
+
+
+def writing_sentence(a):
+    d = a['writing_detail'] or {}
+    parts = []
+    crit = [c for c in d.get('criteria', []) if c[1] is not None]
+    if crit:
+        parts.append(' · '.join(f"{esc(lab.split(' and ')[0])} {m:g}/{t:g}" for lab, m, t in crit))
+    if d.get('strength'):
+        parts.append(f"<b>Went well:</b> {esc(d['strength'])}")
+    if d.get('next'):
+        parts.append(f"<b>Next step:</b> {esc(d['next'])}")
+    return '<br/>'.join(parts) or 'Marked by the tutor out of 100.'
+
+
+def story(a, inp):
+    first = esc(a['first'])
+    ar = areas(a, inp)
+    judged = [g for g in ar if g['n'] >= MIN_Q]
+    focus = sorted([g for g in judged if g['lost'] > 0], key=lambda g: (-g['lost'], g['pct']))[:3]
+    strengths = [g for g in sorted(judged, key=lambda g: (-g['pct'], -g['n'])) if g['pct'] >= STRONG_FROM][:4]
+    out = [Header(a, inp), Spacer(1, 16)]
+
+    # overall result
+    out += [Label('Overall result'), Spacer(1, 8)]
+    left = [Paragraph('TOTAL', st(8.5, FAINT, font=B())),
+            Paragraph(f"<font size=24><b>{a['total']:.0f}</b></font><font size=11 color='{MUTED}'> / {a['max_total']}</font>",
+                      st(11, NAVY, 28)), Spacer(1, 4),
+            Paragraph(f"<b>{esc(a['band'])}</b>", st(12, ORANGE_TXT, 15))]
+    t = Table([[left, Paragraph(summary(a, inp, ar), st(12, INK, 17))]], colWidths=[165, W - 165])
+    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), HexColor(NAVY_SOFT)), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                           ('LEFTPADDING', (0, 0), (-1, -1), 14), ('RIGHTPADDING', (0, 0), (-1, -1), 14),
+                           ('TOPPADDING', (0, 0), (-1, -1), 12), ('BOTTOMPADDING', (0, 0), (-1, -1), 12),
+                           ('ROUNDEDCORNERS', [6, 6, 6, 6])]))
+    out += [t, Spacer(1, 12), score_tiles(a, inp, W), Spacer(1, 18)]
+
+    # where this sits: the school cut-offs
+    if a.get('show_cutoffs') and inp.get('cutoffs'):
+        legend = cut.legend_rows(inp['cutoffs'])
+        rows = [[Paragraph(f"<b>{lab}</b>", st(10.5, INK, 13)), Paragraph(esc(sch), st(10.5, MUTED, 13))]
+                for lab, sch in legend]
+        lt = Table(rows, colWidths=[54, W - 54])
+        lt.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('TOPPADDING', (0, 0), (-1, -1), 1.5),
+                                ('BOTTOMPADDING', (0, 0), (-1, -1), 1.5), ('LEFTPADDING', (0, 0), (-1, -1), 0)]))
+        out += [KeepTogether([Label('Where this sits'), Spacer(1, 6),
+                              CutoffChart(a, inp['cutoffs']), Spacer(1, 2), lt, Spacer(1, 8),
+                              Paragraph(cut.sentence(a, inp.get('schools') or [], esc), st(12, INK, 16)), Spacer(1, 4),
+                              Paragraph(cut.CAVEAT, st(9.5, FAINT, 12.5))]), Spacer(1, 12)]
+
+    # every answer, question by question
+    out += [KeepTogether([Label('Question by question'), Spacer(1, 4),
+                          Paragraph("Green = right, red = wrong, white = left blank.", st(12, MUTED, 15)), Spacer(1, 6),
+                          AnswerCircles(a, inp['sections'])]), Spacer(1, 18)]
+
+    # skills and topics
+    out += [Label('Skills and topics'), KeepNext(6),
+            KeepNextPara(f"How many questions {first} got right in each area. Quantitative Reasoning is shown by topic. "
+                      f"An area with fewer than {MIN_Q} questions gets no tag yet.", st(12, MUTED, 16)), Spacer(1, 8)]
+    for sec, _ in inp['sections']:
+        mine = sorted([g for g in ar if g['section'] == sec], key=lambda g: (-g['pct'], -g['n'], g['label']))
+        few = []
+        head = [Paragraph(f"<b>{sec}</b>", st(12, NAVY, 15)), Paragraph('', st()),
+                Paragraph('RIGHT', st(8, FAINT, font=B(), align=TA_RIGHT)), Paragraph('', st())]
+        body = []
+        for g in mine:
+            lv = level(g['pct'], g['n'])
+            body.append([Paragraph(esc(g['label']), st(12, INK, 15)), Bar(g['pct'] / 100, 140, NAVY if lv is None or lv[0] != 'NEEDS FOCUS' else ORANGE),
+                         Paragraph(f"{g['right']} / {g['n']}", st(12, INK, 15, align=TA_RIGHT)),
+                         Pill(*lv, size=7) if lv else ''])
+        if few:
+            body.append([Paragraph(f"<font color='{MUTED}'>Also asked, too few questions to judge yet: "
+                                   + ', '.join(f"{esc(g['label'])} {g['right']}/{g['n']}" for g in few) + '</font>',
+                                   st(8.5, MUTED, 12)), '', '', ''])
+        t = Table([head] + body, colWidths=[180, 150, 60, W - 390], repeatRows=1)
+        t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('ALIGN', (3, 0), (3, -1), 'RIGHT'),
+                               ('LINEBELOW', (0, 0), (-1, 0), 0.8, HexColor(NAVY)),
+                               ('LINEBELOW', (0, 1), (-1, -1), 0.5, HexColor(LINE)),
+                               ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+                               ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+                               *([('SPAN', (0, -1), (-1, -1))] if few else [])]))
+        out += [t, Spacer(1, 14)]
+
+    out += writing_section(a, inp)
+
+    # easy / medium / hard
+    diff_rows = [[Paragraph('', st()), *[Paragraph(x, st(8.5, FAINT, font=B(), align=TA_RIGHT)) for x in ('EASY', 'MEDIUM', 'HARD')]]]
+    for sec, _ in inp['sections']:
+        cells = []
+        for d in '123':
+            qs = [x for x in a['rows'] if x['section'] == sec and x['difficulty'] == d]
+            r = sum(x['res'] == 'right' for x in qs)
+            cells.append(Paragraph(f"{r} / {len(qs)}" if qs else '–', st(12, INK, 15, align=TA_RIGHT)))
+        diff_rows.append([Paragraph(sec, st(12, INK, 15)), *cells])
+    t = Table(diff_rows, colWidths=[W - 240, 80, 80, 80])
+    t.setStyle(TableStyle([('LINEBELOW', (0, 1), (-1, -1), 0.5, HexColor(LINE)), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                           ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+                           ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
+    out += [KeepTogether([Label('Easy, medium and hard questions'), Spacer(1, 6), t]), Spacer(1, 20)]
+
+    # strengths and focus areas
+    def card(title, items, fg, bg, dot):
+        flow = [Paragraph(title, st(9, fg, font=B())), Spacer(1, 6)]
+        for it in items:
+            flow.append(Paragraph(f"<font color='{dot}'>●</font>&nbsp;&nbsp;{it}", st(12, INK, 16, after=5)))
+        return flow
+    s_items = [f"{esc(g['label'])} <font color='{MUTED}'>({SHORT[g['section']]}, {g['right']}/{g['n']})</font>"
+               for g in strengths] or [f"Keep going: no area reached {STRONG_FROM}% yet."]
+    f_items = [f"{esc(g['label'])} <font color='{MUTED}'>({SHORT[g['section']]}, {g['right']}/{g['n']})</font>" for g in focus]
+    t = Table([[card('STRENGTHS', s_items, GREEN, GREEN_SOFT, '#2E9E5B'),
+                card('FOCUS AREAS', f_items or ['None this time.'], ORANGE_TXT, ORANGE_SOFT, ORANGE)]],
+              colWidths=[(W - 10) / 2, (W - 10) / 2])
+    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (0, 0), HexColor(GREEN_SOFT)), ('BACKGROUND', (1, 0), (1, 0), HexColor(ORANGE_SOFT)),
+                           ('VALIGN', (0, 0), (-1, -1), 'TOP'), ('LEFTPADDING', (0, 0), (-1, -1), 14),
+                           ('RIGHTPADDING', (0, 0), (-1, -1), 14), ('TOPPADDING', (0, 0), (-1, -1), 12),
+                           ('BOTTOMPADDING', (0, 0), (-1, -1), 8), ('ROUNDEDCORNERS', [6, 6, 6, 6])]))
+    out += [KeepTogether([Label('Strengths and focus areas'), Spacer(1, 8), t]), Spacer(1, 20)]
+
+    # what to work on
+    if focus:
+        items = []
+        for n, g in enumerate(focus, 1):
+            txt = []
+            if g['description']:
+                txt.append(f"<font color='{MUTED}'>{esc(g['description'])}</font>")
+            if g['tip']:
+                txt.append(f"<b>How to practise:</b> {esc(g['tip'])}")
+            txt.append(f"<font color='{MUTED}'>Questions to go over: {SHORT[g['section']]} "
+                       + ', '.join(f'Q{q}' for q in g['lost_q']) + '</font>')
+            items.append([Number(n), [Paragraph(f"<b>{esc(g['label']).upper()}</b>", st(12, NAVY, 15)), Spacer(1, 3),
+                                      Paragraph('<br/>'.join(txt), st(12, INK, 16.5))]])
+        t = Table(items, colWidths=[28, W - 28])
+        t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('LINEBELOW', (0, 0), (-1, -1), 0.5, HexColor(LINE)),
+                               ('TOPPADDING', (0, 0), (-1, -1), 9), ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
+                               ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
+        out += [CondPageBreak(160), Label(f"What {a['first']} should work on"), Spacer(1, 2), t, Spacer(1, 20)]
+
+    # this week's plan
+    tasks = plan(a, inp, focus)
+    if tasks:
+        items = [[Number(n, filled=True), Paragraph(f"<b>{esc(t_)}.</b> {esc(body)}", st(12, INK, 16.5))]
+                 for n, (t_, body) in enumerate(tasks, 1)]
+        t = Table(items, colWidths=[28, W - 28])
+        t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('TOPPADDING', (0, 0), (-1, -1), 5),
+                               ('BOTTOMPADDING', (0, 0), (-1, -1), 6), ('LEFTPADDING', (0, 0), (-1, -1), 0),
+                               ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
+        out += [KeepTogether([Label(f"{a['first']}'s plan for this week"), Spacer(1, 6), t]), Spacer(1, 20)]
+    out += about(a, inp)
+    return out
+
+
+def about(a, inp):
+    """From Strive to Thrive: the free booklet, a few lines about the centre and how to reach us."""
+    centre = inp['centre']
+    first = esc(a['first'])
+    name = centre.get('centre_name', 'Strive to Thrive')
+    url = centre.get('booklet_url', '')
+    text = (centre.get('booklet_text') or '').replace('{first}', first)
+    btn = LinkButton('Open the free booklet  →', url, 210)
+    booklet = Table([[[Paragraph('FREE FOR YOU', st(9, '#F7B979', font=B())), Spacer(1, 3),
+                       Paragraph(f"<b>{esc(centre.get('booklet_title', 'Tips booklet'))}</b>", st(14, '#FFFFFF', 18)),
+                       Spacer(1, 4), Paragraph(text, st(12, '#DDE1EF', 16.5)), Spacer(1, 10), btn]]], colWidths=[W])
+    booklet.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), HexColor(NAVY)), ('ROUNDEDCORNERS', [6, 6, 6, 6]),
+                                 ('LEFTPADDING', (0, 0), (-1, -1), 18), ('RIGHTPADDING', (0, 0), (-1, -1), 18),
+                                 ('TOPPADDING', (0, 0), (-1, -1), 16), ('BOTTOMPADDING', (0, 0), (-1, -1), 16)]))
+    out = [CondPageBreak(300), booklet, Spacer(1, 10)]
+    inner = []
+    if centre.get('why_text'):
+        inner += [Paragraph(f"<b>Why {esc(name)}</b>", st(13, NAVY, 17)), Spacer(1, 3),
+                  Paragraph(esc(centre['why_text']), st(12, INK, 16.5)), Spacer(1, 8)]
+    if centre.get('call_title'):
+        phone = esc(centre.get('phone', ''))
+        call = esc(centre.get('call_text', '').replace('{first}', a['first']))
+        inner += [Paragraph(f"<b>{esc(centre['call_title'].replace('{first}', a['first']))}</b>", st(12, ORANGE_TXT, 16)),
+                  Spacer(1, 2), Paragraph(call.replace(phone, f"<link href='{tel(phone)}'><b>{phone}</b></link>") if phone else call,
+                                            st(12, INK, 16.5))]
+    if inner:
+        box = Table([[inner]], colWidths=[W])
+        box.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), HexColor(ORANGE_SOFT)), ('ROUNDEDCORNERS', [6, 6, 6, 6]),
+                                 ('LEFTPADDING', (0, 0), (-1, -1), 16), ('RIGHTPADDING', (0, 0), (-1, -1), 16),
+                                 ('TOPPADDING', (0, 0), (-1, -1), 11), ('BOTTOMPADDING', (0, 0), (-1, -1), 12)]))
+        out += [box, Spacer(1, 10)]
+    return out + signature(centre)
+
+
+def signature(centre):
+    """The centre's email signature: team name, logo, address, phone, ATA line and the navy band."""
+    text = [Paragraph(f"<b>{esc(centre.get('sign_name', ''))}</b>", st(12.5, NAVY, 16, after=3))]
+    for k in ('sign_address', 'sign_where'):
+        if centre.get(k):
+            text.append(Paragraph(esc(centre[k]), st(11, INK, 14.5, after=1)))
+    if centre.get('phone') or centre.get('email'):
+        bits = []
+        if centre.get('phone'):
+            bits.append(f"Phone: <link href='{tel(centre['phone'])}'><b>{esc(centre['phone'])}</b></link>")
+        if centre.get('email'):
+            bits.append(f"Email: <link href='mailto:{esc(centre['email'])}'><b>{esc(centre['email'])}</b></link>")
+        text.append(Paragraph('&nbsp;&nbsp;·&nbsp;&nbsp;'.join(bits), st(11, INK, 14.5, after=1)))
+    if centre.get('sign_ata'):
+        text.append(Paragraph(esc(centre['sign_ata']), st(10, MUTED, 13, after=0)))
+    logo = os.path.join(base.HERE, centre.get('logo', ''))
+    img = Image(logo, width=104, height=46, kind='proportional') if os.path.exists(logo) else ''
+    top = Table([[img, text]], colWidths=[130, W - 130 - 32])
+    top.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('LEFTPADDING', (0, 0), (-1, -1), 0),
+                             ('RIGHTPADDING', (0, 0), (-1, -1), 0), ('TOPPADDING', (0, 0), (-1, -1), 0),
+                             ('BOTTOMPADDING', (0, 0), (-1, -1), 0)]))
+    url = centre.get('sign_url', '')
+    band = Table([[Paragraph(f"<b>{esc(centre.get('sign_band', ''))}</b>", st(11.5, '#FFFFFF', 15)),
+                   Paragraph(f"<link href='{esc(url)}' color='#FFFFFF'><u><b>{esc(url)}</b></u></link>",
+                             st(11, '#FFFFFF', 15, align=TA_RIGHT))]], colWidths=[(W - 32) * 0.55, (W - 32) * 0.45])
+    band.setStyle(TableStyle([('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+                              ('VALIGN', (0, 0), (-1, -1), 'MIDDLE')]))
+    box = Table([[top], [band]], colWidths=[W])
+    box.setStyle(TableStyle([('BOX', (0, 0), (-1, -1), 0.8, HexColor(LINE)), ('BACKGROUND', (0, 1), (-1, 1), HexColor(NAVY)),
+                             ('LEFTPADDING', (0, 0), (-1, -1), 16), ('RIGHTPADDING', (0, 0), (-1, -1), 16),
+                             ('TOPPADDING', (0, 0), (0, 0), 9), ('BOTTOMPADDING', (0, 0), (0, 0), 9),
+                             ('TOPPADDING', (0, 1), (-1, 1), 7), ('BOTTOMPADDING', (0, 1), (-1, 1), 8)]))
+    return [KeepTogether([box])]
+
+
+def _footer(a, inp):
+    centre = inp['centre']
+    left = f"{centre.get('centre_name', 'Strive to Thrive')} · {centre.get('tagline', '')}".strip(' ·')
+    right = f"{inp['mock']} Report · {a['name']}"
+
+    def draw(canv, doc):
+        canv.saveState()
+        canv.setStrokeColor(HexColor(LINE))
+        canv.setLineWidth(0.6)
+        canv.line(MG, 34, A4[0] - MG, 34)
+        canv.setFont(F(), 7.5)
+        canv.setFillColor(HexColor(FAINT))
+        canv.drawString(MG, 22, left)
+        canv.drawRightString(A4[0] - MG, 22, right)
+        canv.restoreState()
+    return draw
+
+
+def prepare(student_id, mock, responses_path, inp=None, show_cutoffs=None, **kw):
+    """Inputs and analysis shared by every report template."""
+    banks_dir = kw.get('banks_dir') or os.path.join(base.HERE, 'banks')
+    config_dir = kw.get('config_dir') or os.path.join(base.HERE, 'config')
+    inp = inp or base.load_inputs(mock, responses_path, banks_dir, config_dir)
+    if 'qr_topics' not in inp:
+        inp['qr_topics'] = load_topics(config_dir)
+    if 'schools' not in inp:
+        inp['schools'] = cut.load_schools(config_dir)
+    a = base.analyse(student_id, inp)
+    a['show_cutoffs'] = SHOW_CUTOFFS if show_cutoffs is None else bool(show_cutoffs)
+    ar = areas(a, inp)
+    judged = [g for g in ar if g['n'] >= MIN_Q]
+    focus = sorted([g for g in judged if g['lost'] > 0], key=lambda g: (-g['lost'], g['pct']))[:3]
+    strengths = [g for g in sorted(judged, key=lambda g: (-g['pct'], -g['n'])) if g['pct'] >= STRONG_FROM][:4]
+    return a, inp, ar, focus, strengths
+
+
+def build_report(student_id, mock, responses_path, inp=None, path=None, show_cutoffs=None, **kw):
+    a, inp, _, _, _ = prepare(student_id, mock, responses_path, inp, show_cutoffs, **kw)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=MG, rightMargin=MG, topMargin=40, bottomMargin=48,
+                            title=f"{a['name']} - {mock} report", author=inp['centre'].get('centre_name', ''))
+    foot = _footer(a, inp)
+    doc.build(story(a, inp), onFirstPage=foot, onLaterPages=foot)
+    return path
+
+
+# ---------------------------------------------------------------- the full report's last page (canvas)
+def page_four(p, a, inp, draw_header=None, page=5):
+    """About the centre, the free tips booklet and how to reach us: the last page of the full report."""
+    c, Wd, MGf = p.c, p.W, p.MG
+    centre = inp['centre']
+    draw_header(p, page, a, inp)
+    first = a['first']
+    name = centre.get('centre_name', 'Strive to Thrive')
+    y = p.H - 100
+    p.txt(f"From {name}", MGf, y, 17, NAVY, base.BOLD)
+    y -= 16
+    y -= p.para(f"Thank you for trusting us with {esc(first)}'s preparation. Here is a little about us, "
+                "and something free to help at home.", MGf, y, Wd - 2 * MGf, 10.5, INK, 15) + 18
+    url = centre.get('booklet_url', '')
+    text = (centre.get('booklet_text') or '').replace('{first}', esc(first))
+    th = p.para_h(text, Wd - 2 * MGf - 40, 10, 14)
+    bh = 96 + th
+    p.box(MGf, y - bh, Wd - 2 * MGf, bh, NAVY, NAVY, 12)
+    p.txt('FREE FOR YOU', MGf + 20, y - 24, 8.5, '#F7B979', base.BOLD)
+    p.txt(centre.get('booklet_title', 'Tips booklet'), MGf + 20, y - 42, 15, '#FFFFFF', base.BOLD)
+    p.para(text, MGf + 20, y - 52, Wd - 2 * MGf - 40, 10, '#DDE1EF', 14)
+    btn_y = y - bh + 14
+    c.setFillColor(HexColor(ORANGE))
+    c.roundRect(MGf + 20, btn_y, 170, 24, 12, stroke=0, fill=1)
+    p.txt('Open the free booklet  →', MGf + 105, btn_y + 8, 10, NAVY, base.BOLD, 'c')
+    if url:
+        c.linkURL(url, (MGf + 20, btn_y, MGf + 190, btn_y + 24), relative=0)
+    y -= bh + 28
+    p.txt(f"About {name}", MGf, y, 11.5, NAVY, base.BOLD)
+    y -= 16
+    for k in ('about_1', 'about_2', 'about_3', 'about_4', 'about_5'):
+        if centre.get(k):
+            c.setFillColor(HexColor(ORANGE))
+            c.circle(MGf + 5, y - 6, 3, stroke=0, fill=1)
+            y -= p.para(esc(centre[k]), MGf + 16, y, Wd - 2 * MGf - 16, 10.5, INK, 15) + 8
+    y -= 14
+    rows = [r for r in (('Visit us', centre.get('address', '')), ('Call', centre.get('phone', '')),
+                        ('Email', centre.get('email', '')), ('Website', centre.get('website', ''))) if r[1]]
+    hh = 26 + 22 * len(rows)
+    p.box(MGf, y - hh, Wd - 2 * MGf, hh, NAVY_SOFT, NAVY_SOFT, 10)
+    yy = y - 22
+    for lab, val in rows:
+        p.txt(lab, MGf + 16, yy, 9.5, MUTED)
+        p.txt(val, MGf + 90, yy, 10.5, INK, base.BOLD)
+        if lab == 'Website':
+            c.linkURL('https://' + val.replace('https://', ''), (MGf + 90, yy - 3, MGf + 300, yy + 11), relative=0)
+        yy -= 22
+    c.showPage()

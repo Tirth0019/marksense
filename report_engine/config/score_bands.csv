@@ -1,4 +1,5 @@
-band,min_total,note
-Excellent,235,Agreed: 235 and above is Excellent
-Good,210,Agreed: 210 to 234 is Good
-Developing,0,Agreed: below 210 is Developing
+band,min_total,note,message
+Likely well prepared,245,Client 2026-12: 245 and over,{first} is in a strong position. The aim now is to keep this level steady and sharpen the few skills on the next pages.
+Some improvement needed,220,Client 2026-12: 220 to under 245,"{first} is close. A few focused skills could make the difference, and the plan on page 3 starts with those."
+"Alright, but needs significant improvement",200,Client 2026-12: 200 to under 220,"{first} has a base to build on. Regular, focused practice on the skills on page 3 will lift the total."
+Developing,0,Client 2026-12: under 200 (was Concerning),{first} is still building the core skills for this test. Steady practice on the areas on page 3 is the best next step.

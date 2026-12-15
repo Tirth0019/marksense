@@ -26,9 +26,33 @@ def unresolved_flags(result: dict) -> list[str]:
             if v["flagged"] and q not in overrides]
 
 
+def writing_rubric() -> list[dict]:
+    """The Writing criteria now in force (settings, from the report engine's writing_rubric.csv)."""
+    return settings.load_writing_rubric()
+
+
+def writing_criteria(result: dict) -> dict[str, float]:
+    """The criterion marks entered so far for this sheet (key -> mark)."""
+    return {k: float(v) for k, v in (result.get("writing_rubric") or {}).items() if v is not None and v != ""}
+
+
 def writing_mark(result: dict) -> float | None:
+    """The Writing mark out of 100. With a rubric it is the sum of the criteria, and only once every
+    criterion has a mark: a report is never built from part of a Writing mark."""
+    rubric = writing_rubric()
+    if rubric:
+        got = writing_criteria(result)
+        if any(c["key"] not in got for c in rubric):
+            return None
+        return round(sum(got[c["key"]] for c in rubric), 1)
     w = result.get("writing")
     return None if w is None or w == "" else float(w)
+
+
+def missing_criteria(result: dict) -> list[str]:
+    """Labels of the Writing criteria still without a mark."""
+    got = writing_criteria(result)
+    return [c["label"] for c in writing_rubric() if c["key"] not in got]
 
 
 def needs_writing(result: dict) -> bool:
