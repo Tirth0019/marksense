@@ -16,6 +16,23 @@ from validate_keys import validate
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 results = []
+# deploy/backup.sh writes this world-readable stamp after every good backup. The backups in
+# /backups stay root-only; the stamp only says when the last one was made.
+BACKUP_STAMP = Path("/var/lib/marksense-backup/last-ok")
+
+
+def backup_is_fresh(now: float | None = None, stamp: Path = BACKUP_STAMP, folder: Path = Path("/backups")) -> bool:
+    now = time.time() if now is None else now
+    try:
+        if now - stamp.stat().st_mtime < 36 * 3600:
+            return True
+    except OSError:
+        pass
+    try:   # run as root: the backups themselves are readable
+        backups = sorted(folder.glob("marksense-*.tar.gz"))
+        return bool(backups) and now - backups[-1].stat().st_mtime < 36 * 3600
+    except OSError:
+        return False
 
 
 def check(name, ok, fix, warn_only=False):
@@ -32,6 +49,8 @@ check("scoring split confirmed by client", settings.SCORING_CONFIRMED,
       "confirm how the total is made up, update SECTIONS/WRITING marks, set SCORING_CONFIRMED = True")
 check("bands confirmed by client", settings.BANDS_CONFIRMED,
       "get her thresholds, update settings.BANDS, set BANDS_CONFIRMED = True")
+check("web app and parent report use the same 4 bands", settings.bands_match_report(),
+      "settings.BANDS must match report_engine/config/score_bands.csv")
 check("logo present", settings.LOGO_FILE.exists(), f"add {settings.LOGO_FILE}")
 skills = storage.load_skills()
 check("every skill has a tip (report_engine/config/tips.csv)", skills and all(v.strip() for v in skills.values()),
@@ -58,8 +77,9 @@ def _engine_matches(test_id):
 engine_errs = [e for e in (_engine_matches(t) for t in storage.load_keys()) if e]
 check("report engine banks match every answer key", not engine_errs,
       "; ".join(engine_errs[:3]) + " - copy question_bank_*.csv into report_engine/banks/")
-check("school cut-offs hidden (example values)", not settings.SHOW_CUTOFFS,
-      "SHOW_CUTOFFS is on: only once the centre has set real cut-offs in school_cutoffs.csv", warn_only=True)
+check("school cut-offs are the published ones", "Example" not in
+      (settings.ENGINE_CONFIG_DIR / "school_cutoffs.csv").read_text(encoding="utf-8"),
+      "school_cutoffs.csv still holds example values", warn_only=True)
 
 # Students
 students = storage.load_students()
@@ -90,9 +110,8 @@ check("service mode active", settings.SERVICE_MODE == "active",
       f"SERVICE_MODE is {settings.SERVICE_MODE!r} in /etc/marksense.env", warn_only=True)
 check("parent emails switched on (Settings page)", settings.is_live(),
       "still in test mode - fine until the client's written OK (C13)", warn_only=True)
-backups = sorted(Path("/backups").glob("marksense-*.tar.gz"))
-fresh = backups and time.time() - backups[-1].stat().st_mtime < 36 * 3600
-check("backup in last 36h", bool(fresh), "check cron + deploy/backup.sh", warn_only=not Path("/backups").exists())
+check("backup in last 36h", backup_is_fresh(), "check cron + deploy/backup.sh (run it once: sudo bash deploy/backup.sh)",
+      warn_only=not (Path("/backups").exists() or BACKUP_STAMP.exists()))
 
 for status, name, fix in results:
     print(f"{status:<5} {name}" + (f"  ->  {fix}" if fix else ""))

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Insights{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Insights</h1><p>How the whole class did on one mock: what to teach next.</p></div>
+</div>
+<form method="get" class="toolbar">
+  <select name="test" onchange="this.form.submit()" aria-label="Mock">
+    {% for tid, k in keys.items() %}<option value="{{ tid }}" {% if tid == test %}selected{% endif %}>{{ k.title }} · {{ k.date }}</option>{% endfor %}
+  </select>
+</form>
+
+{% if not data %}
+<div class="card"><p class="empty">Nothing to show yet. Insights appear once sheets for this mock are checked and have all their Writing marks.</p></div>
+{% else %}
+{% if data.waiting %}<div class="notice info">Based on {{ data.n }} checked sheet{{ "s" if data.n != 1 }}. {{ data.waiting }} more will be added once they are checked and have their Writing marks.</div>{% endif %}
+
+<div class="stats kpis">
+  <div class="stat"><div class="stat-label">Class average</div><div class="stat-value">{{ data.avg|round|int }}<small> / {{ settings.max_total()|round|int }}</small></div></div>
+  <div class="stat"><div class="stat-label">Highest</div><div class="stat-value">{{ data.high|round|int }}</div></div>
+  <div class="stat"><div class="stat-label">Lowest</div><div class="stat-value">{{ data.low|round|int }}</div></div>
+  <div class="stat"><div class="stat-label">Students</div><div class="stat-value">{{ data.n }}</div></div>
+</div>
+
+<div class="ins-grid">
+  <section class="card">
+    <div class="card-body">
+      <h2>Section averages</h2>
+      {% for s in data.sections %}
+      <div class="meter"><div class="meter-top"><span>{{ s.label }}</span><b class="num">{{ s.avg|round|int }} / {{ s.marks }}</b></div>
+        <div class="bar"><i style="width: {{ (100 * s.avg / s.marks)|round|int }}%"></i></div></div>
+      {% endfor %}
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-body">
+      <h2>Bands</h2>
+      {% for b in data.bands %}
+      <div class="meter"><div class="meter-top"><span>{{ b.name }}</span><b class="num">{{ b.n }}</b></div>
+        <div class="bar"><i style="width: {{ (100 * b.n / data.n)|round|int }}%"></i></div></div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+
+<div class="ins-grid">
+  <section class="card">
+    <div class="card-body">
+      <h2>Weakest skills</h2>
+      <p class="hint">Share of the class's answers that were right. Skills with fewer than {{ min_q }} questions each are left out.</p>
+      {% set shown = data.skills | selectattr("total", "ge", min_q * data.n) | list %}
+      {% for s in shown[:6] %}
+      <div class="meter"><div class="meter-top"><span>{{ s.skill }} <span class="muted small">· {{ s.section.split()[0] }}</span></span><b class="num">{{ s.pct }}%</b></div>
+        <div class="bar {{ 'weak' if s.pct < rules.DEVELOPING_FROM else 'strong' if s.pct >= rules.STRONG_FROM else '' }}"><i style="width: {{ s.pct }}%"></i></div></div>
+      {% else %}<p class="muted">Not enough questions per skill yet.</p>{% endfor %}
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-body">
+      <h2>Hardest questions</h2>
+      <p class="hint">Worth going over in class.</p>
+      <ul class="plain-list">
+      {% for q in data.hardest %}
+        <li><span><strong>{{ q.section.split()[0] }} Q{{ q.q }}</strong><span class="sub">{{ q.skill }}{% if q.common %} · most chose {{ q.common }}{% endif %} · answer {{ q.answer }}</span></span>
+          <b class="num">{{ q.right }} of {{ data.n }}</b></li>
+      {% endfor %}
+      </ul>
+    </div>
+  </section>
+</div>
+
+<div class="section-head"><h2>Students</h2></div>
+<div class="card table-wrap">
+<table>
+  <thead><tr><th>Student</th><th class="right">Total</th><th class="hide-sm">Band</th></tr></thead>
+  <tbody>
+  {% for x in data.ranked %}
+  <tr><td><a href="/students/{{ x.student_id }}">{{ x.name }}</a></td><td class="right num"><strong>{{ x.total|round|int }}</strong></td>
+    <td class="hide-sm muted">{{ x.band }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

@@ -9,7 +9,7 @@
   {% set _ = sums.update({st: ns.n}) %}{% set ns.total = ns.total + ns.n %}
 {% endfor %}
 <div class="page-head">
-  <div><h1>Dashboard</h1><p>{{ keys|length }} tests · {{ ns.total }} sheets scanned</p></div>
+  <div><h1>Dashboard</h1><p>{{ keys|length }} mock{{ "s" if keys|length != 1 }} · {{ ns.total }} sheet{{ "s" if ns.total != 1 }} scanned</p></div>
   <div class="row-actions head-actions">
     <a class="btn secondary" href="/sheets/blank.pdf" target="_blank" title="One blank answer sheet: print as many copies as you need, at 100%">Print blank sheets</a>
     <a class="btn secondary" href="/guide.pdf" target="_blank">Mock-day guide</a>
@@ -17,13 +17,42 @@
   </div>
 </div>
 
-<div class="stats">
-  {% for st, cls, label in tiles %}
-  <div class="stat"><div class="stat-label"><span class="dot {{ cls }}"></span>{{ label }}</div><div class="stat-value">{{ sums[st] }}</div></div>
-  {% endfor %}
-</div>
+{% if current and todo %}
+{% set k = keys[current] %}
+<section class="card now" aria-labelledby="now-h">
+  <div class="card-body">
+    <div class="now-head">
+      <div><span class="eyebrow">Current mock</span><h2 id="now-h">{{ k.title }}</h2></div>
+      <span class="muted">{{ k.date or "Date to be set" }} · {{ todo.students }} student{{ "s" if todo.students != 1 }}</span>
+    </div>
+    {% if todo.total %}
+    <div class="pipeline" aria-label="Progress">
+      {% for label, v in [("Scanned", todo.total), ("Checked", todo.checked), ("Approved", todo.approved), ("Sent", todo.sent)] %}
+      <div class="pipe"><i style="width: {{ (100 * v / todo.total)|round|int if todo.total else 0 }}%"></i>
+        <span class="pipe-n num">{{ v }}</span><span class="pipe-l">{{ label }}</span></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <h3 class="todo-h">What to do next</h3>
+    {% if todo.steps %}
+    <ul class="todo">
+      {% for st in todo.steps %}
+      <li><a href="{{ st.href }}"><span class="todo-n num">{{ st.count }}</span>
+        <span><strong>{{ st.text }}</strong><span class="sub">{{ st.why }}</span></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a></li>
+      {% endfor %}
+    </ul>
+    {% elif not todo.total %}
+    <p class="muted">No sheets yet. Before the mock: add students with their Year and print the answer sheets at 100%.
+      After the mock: press <a href="/scan?test={{ current }}">Scan sheets</a> and photograph each one.</p>
+    {% else %}
+    <p class="done-note">All done for {{ k.title }}: every report has been sent.</p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
 
-<div class="section-head"><h2>Tests</h2></div>
+<div class="section-head"><h2>All mocks</h2></div>
 <div class="card table-wrap">
 <table>
   <thead><tr><th>Test</th><th class="hide-sm">Date</th><th class="right">Review</th><th class="right">Verify</th>

@@ -29,17 +29,35 @@
   var form = document.querySelector("form[data-upload]");
   if (!form || !window.FormData || !window.XMLHttpRequest) return;
   var maxSide = parseInt(form.dataset.maxSide, 10) || 3000;
-  var input = form.querySelector("input[type=file]");
+  var input = form.querySelector("input[data-gallery]") || form.querySelector("input[type=file]");
+  var camera = form.querySelector("input[data-camera]");
+  var queueNote = form.querySelector("[data-queue]");
+  var shots = [];   // photos taken one by one with the camera, kept until Upload
   var label = form.querySelector("[data-file-label]");
   var progress = form.querySelector("[data-progress]");
   var bar = progress && progress.querySelector("i");
   var status = form.querySelector("[data-status]");
   var button = form.querySelector("button");
 
+  function showQueue() {
+    var n = shots.length;
+    if (!queueNote) return;
+    queueNote.hidden = !n;
+    queueNote.textContent = n + (n === 1 ? " photo taken" : " photos taken") + ". Take the next sheet, or press Upload and mark.";
+  }
+
   input.addEventListener("change", function () {
     var n = input.files.length;
-    if (label) label.textContent = n ? n + (n === 1 ? " photo selected" : " photos selected") : "Choose photos";
+    if (label) label.textContent = n ? n + (n === 1 ? " photo selected" : " photos selected") : "Or choose photos from the phone";
   });
+
+  if (camera) {
+    camera.addEventListener("change", function () {
+      if (camera.files.length) shots.push(camera.files[0]);
+      camera.value = "";  // ready for the next sheet
+      showQueue();
+    });
+  }
 
   function shrink(file) {
     if (!window.URL || !document.createElement("canvas").toBlob) {
@@ -71,13 +89,13 @@
   function say(msg) { if (status) status.textContent = msg; }
 
   function isPhoto(file) {  // JPEG or PNG only, same rule as the server (image_io.allowed)
-    return /^image\/(jpeg|png)$/.test(file.type) && /\.(jpe?g|png)$/i.test(file.name);
+    return /^image\/(jpeg|png)$/.test(file.type) && (/\.(jpe?g|png)$/i.test(file.name) || shots.indexOf(file) >= 0);
   }
 
   form.addEventListener("submit", function (e) {
-    if (!input.files.length) return;
+    var files = shots.concat(Array.prototype.slice.call(input.files)), out = [], i = 0;
     e.preventDefault();
-    var files = Array.prototype.slice.call(input.files), out = [], i = 0;
+    if (!files.length) { button.disabled = false; return say("Take or choose at least one photo first."); }
     var bad = files.filter(function (f) { return !isPhoto(f); }).map(function (f) { return f.name; });
     if (bad.length) {
       return say("Only JPEG and PNG photos can be uploaded. Remove: " + bad.join(", ") + ". Nothing was uploaded.");

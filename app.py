@@ -185,6 +185,50 @@ def refresh_status(r: dict) -> None:
 
 
 # ---------------------------------------------------------------- dashboard
+def _current_test(keys: dict, results: list[dict]) -> str | None:
+    """The mock staff are working on: the first with sheets not yet all sent, else the next by date."""
+    if not keys:
+        return None
+    by_test: dict[str, list] = {}
+    for r in results:
+        by_test.setdefault(r["test_id"], []).append(r)
+    for tid in keys:
+        rs = [r for r in by_test.get(tid, []) if r["status"] != "Retake photo"]
+        if rs and any(r["status"] != "Sent" for r in rs):
+            return tid
+    today = storage.now_iso()[:10]
+    upcoming = [t for t, k in keys.items() if (k.get("date") or "") >= today]
+    return upcoming[0] if upcoming else list(keys)[-1]
+
+
+def _next_steps(test_id: str, results: list[dict]) -> dict:
+    """What staff should do next for this mock, in plain words, each with the page to do it on."""
+    rs = [r for r in results if r["test_id"] == test_id and r["status"] != "Retake photo"]
+    n = {st: sum(r["status"] == st for r in rs) for st in STATUSES}
+    no_writing = sum(marking.needs_writing(r) for r in rs if r["status"] != "Sent")
+    ready = sum(r["status"] == "Verified" and not marking.needs_writing(r) for r in rs)
+    retake = sum(r["status"] == "Retake photo" for r in results if r["test_id"] == test_id)
+    steps = []
+    def add(count, one, many, href, why):
+        if count:
+            steps.append({"count": count, "text": (one if count == 1 else many).format(n=count), "href": href, "why": why})
+    add(retake, "1 photo needs taking again", "{n} photos need taking again", f"/scan?test={test_id}",
+        "Sheet flat, good light, all four corner squares in view.")
+    add(n["Needs review"], "1 sheet needs checking", "{n} sheets need checking", f"/scan?test={test_id}",
+        "Some bubbles could not be read. Choose the right answer.")
+    add(n["Uploaded"], "1 sheet to confirm", "{n} sheets to confirm", f"/scan?test={test_id}",
+        "Compare with the photo, then press Save and mark verified.")
+    add(no_writing, "1 Writing mark missing", "{n} Writing marks missing", f"/reports?test={test_id}",
+        "Enter all five Writing marks on each sheet's check page.")
+    add(ready, "1 report ready to approve", "{n} reports ready to approve", f"/reports?test={test_id}",
+        "Open each report, read it, then press Approve.")
+    add(n["Approved"], "1 approved report ready to email", "{n} approved reports ready to email",
+        f"/reports?test={test_id}", "Press Email approved to send them to parents.")
+    checked = n["Verified"] + n["Approved"] + n["Sent"]
+    return {"steps": steps, "total": len(rs), "checked": checked, "approved": n["Approved"] + n["Sent"],
+            "sent": n["Sent"], "students": len(storage.load_students())}
+
+
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
     keys = storage.load_keys()
@@ -193,8 +237,10 @@ def dashboard(request: Request):
     for r in results:
         counts.setdefault(r["test_id"], {}).setdefault(r["status"], 0)
         counts[r["test_id"]][r["status"]] += 1
+    current = _current_test(keys, results)
     return render(request, "dashboard.html", keys=keys, counts=counts, recent=results[:15],
-                  students=storage.load_students())
+                  students=storage.load_students(), current=current,
+                  todo=_next_steps(current, results) if current else None)
 
 
 # ---------------------------------------------------------------- scanning
@@ -213,6 +259,9 @@ def scan_upload(request: Request, test_id: str = Form(...),
     # never blocks other tutors' requests.
     if test_id not in storage.load_keys():
         raise HTTPException(400, "Unknown test")
+    photos = [p for p in photos if p.filename]   # the camera or gallery box left empty
+    if not photos:
+        raise HTTPException(400, "Take or choose at least one photo first.")
     bad = []
     for photo in photos:  # check every file first: one wrong file refuses the batch, nothing is saved
         head = photo.file.read(16)
@@ -273,6 +322,8 @@ def _answer_grid(r: dict) -> list[dict]:
             elif v["flagged"]:
                 cur = ""
                 state = {"multiple": "multiple", "ambiguous": "unclear"}.get(v["reason"], "unclear")
+            elif v["answer"] == settings.MULTIPLE_MARK:
+                cur, state = settings.MULTIPLE_MARK, "multiple"   # two answers: counted wrong
             else:
                 cur, state = v["answer"] or "blank", ("blank" if v["answer"] is None else "ok")
             cells.append({"qid": qid, "q": q, "cur": cur, "state": state, "reason": v["reason"],
@@ -281,30 +332,70 @@ def _answer_grid(r: dict) -> list[dict]:
     return out
 
 
-def _parse_writing(raw) -> tuple[float | None, str | None]:
-    """'' -> not entered. Otherwise 0..WRITING marks, in steps of 0.5."""
+def _parse_mark(raw, top: float, label: str) -> tuple[float | None, str | None]:
+    """'' -> not entered. Otherwise 0..top, in steps of 0.5."""
     raw = (raw or "").strip()
-    if not raw or not settings.WRITING:
+    if not raw:
         return None, None
     try:
         val = float(raw)
     except ValueError:
-        return None, "Writing mark must be a number."
-    top = settings.WRITING["marks"]
+        return None, f"{label}: type a number."
     if not 0 <= val <= top or (val * 2) != int(val * 2):
-        return None, f"Writing mark must be between 0 and {top:g} (halves allowed)."
+        return None, f"{label}: the mark must be between 0 and {top:g} (halves allowed)."
     return val, None
 
 
-def _set_writing(r: dict, val: float | None, request: Request) -> bool:
-    """Store the Writing mark. A change after approval needs approving again. True if changed."""
-    if marking.writing_mark(r) == val:
-        return False
-    r["writing"] = val
+def _parse_writing(raw) -> tuple[float | None, str | None]:
+    """The single Writing mark (only when no rubric is set up)."""
+    if not settings.WRITING:
+        return None, None
+    return _parse_mark(raw, settings.WRITING["marks"], "Writing mark")
+
+
+def _writing_form(form) -> tuple[dict | None, str | None]:
+    """The Writing part of a form: the criterion marks plus strength and next improvement.
+    None when the form has no Writing fields (leave everything as it is)."""
+    rubric = marking.writing_rubric()
+    if not settings.WRITING:
+        return None, None
+    if not rubric:
+        if "writing" not in form:
+            return None, None
+        val, err = _parse_writing(form.get("writing"))
+        return ({"writing": val}, None) if not err else (None, err)
+    if not any(f"w_{c['key']}" in form for c in rubric):
+        return None, None
+    marks, errors = {}, []
+    for c in rubric:
+        val, err = _parse_mark(form.get(f"w_{c['key']}"), c["max"], c["label"])
+        if err:
+            errors.append(err)
+        elif val is not None:
+            marks[c["key"]] = val
+    if errors:
+        return None, " ".join(errors)
+    clip = lambda t: " ".join((t or "").split())[:300]   # noqa: E731 - one line of plain text
+    return {"rubric": marks, "strength": clip(form.get("w_strength")), "next": clip(form.get("w_next"))}, None
+
+
+def _set_writing(r: dict, new: dict, request: Request) -> bool:
+    """Store the Writing marks (and comments). A change after approval needs approving again. True if changed."""
+    if "writing" in new:                            # no rubric: one mark
+        if marking.writing_mark(r) == new["writing"]:
+            return False
+        r["writing"] = new["writing"]
+    else:
+        before = (marking.writing_criteria(r), r.get("writing_strength", ""), r.get("writing_next", ""))
+        if before == (new["rubric"], new["strength"], new["next"]):
+            return False
+        r["writing_rubric"], r["writing_strength"], r["writing_next"] = new["rubric"], new["strength"], new["next"]
+        r["writing"] = marking.writing_mark(r)      # the total once every criterion is in
     if r["status"] == "Approved":
         r["status"] = "Verified"
         _drop(r, "approved")
-    audit(request, "writing", test=r["test_id"], upload=r["upload_id"], student=r.get("student_id"), mark=val)
+    audit(request, "writing", test=r["test_id"], upload=r["upload_id"], student=r.get("student_id"),
+          mark=marking.writing_mark(r), criteria=marking.writing_criteria(r))
     return True
 
 
@@ -315,7 +406,8 @@ def review(request: Request, test_id: str, upload_id: str, error: str | None = N
     counts = {st: sum(c["state"] == st for g in grid for c in g["cells"])
               for st in ("ok", "blank", "multiple", "unclear", "changed")}
     return render(request, "review.html", r=r, grid=grid, counts=counts, error=error,
-                  writing=marking.writing_mark(r), students=storage.load_students())
+                  writing=marking.writing_mark(r), rubric=marking.writing_rubric(),
+                  criteria=marking.writing_criteria(r), students=storage.load_students())
 
 
 @app.post("/review/{test_id}/{upload_id}")
@@ -332,16 +424,16 @@ async def review_save(request: Request, test_id: str, upload_id: str):
         if val is None or val == "":          # not shown, or a flagged question left undecided
             continue
         new = None if val == "blank" else val
-        if new is not None and new not in settings.OPTIONS:
+        if new is not None and new not in settings.OPTIONS and new != settings.MULTIPLE_MARK:
             continue
         if not v["flagged"] and new == v["answer"]:
             r["overrides"].pop(qid, None)     # back to what the reader saw
         else:
             r["overrides"][qid] = new
-    writing, w_err = _parse_writing(form.get("writing"))
+    writing, w_err = _writing_form(form)
     if (r.get("student_id"), r.get("overrides", {})) != before or r["status"] == "Retake photo":
         refresh_status(r)                     # answers changed: any earlier check is void
-    if "writing" in form and not w_err:       # field absent = leave the mark alone
+    if writing is not None and not w_err:     # fields absent = leave the marks alone
         _set_writing(r, writing, request)
     verify = form.get("action") == "verify"
     if verify:
@@ -353,7 +445,8 @@ async def review_save(request: Request, test_id: str, upload_id: str):
           student=r.get("student_id"), overrides=r["overrides"], status=r["status"])
     parent_reports.kick(test_id)   # builds only once every sheet of the mock is checked
     if w_err:
-        return back(f"/review/{test_id}/{upload_id}?error=" + w_err.replace(" ", "+"))
+        from urllib.parse import quote_plus
+        return back(f"/review/{test_id}/{upload_id}?error=" + quote_plus(w_err) + "#writing")
     if verify and r["status"] != "Verified":
         return back(f"/review/{test_id}/{upload_id}?error=Not+verified:+fix+the+items+listed+first.")
     return back(f"/scan?test={test_id}")
@@ -366,10 +459,10 @@ async def result_writing(request: Request, test_id: str, upload_id: str):
     r = storage.load_result(test_id, upload_id)
     if r["status"] == "Sent":
         raise HTTPException(409, "Already sent")
-    val, err = _parse_writing(form.get("writing"))
+    val, err = _writing_form(form)
     if err:
         raise HTTPException(400, err)
-    if _set_writing(r, val, request):
+    if val is not None and _set_writing(r, val, request):
         storage.save_result(r)
         parent_reports.kick(test_id)
     return back(f"/reports?test={test_id}")
@@ -422,7 +515,7 @@ def _clean_student(form, students: dict, student_id: str | None) -> tuple[dict, 
     if not s["name"]:
         errors["name"] = "Enter the student's name."
     if not s["year"]:
-        errors["year"] = f"Choose {' or '.join(settings.YEAR_LEVELS)}: it is printed on the report."
+        errors["year"] = f"Choose {', '.join(settings.YEAR_LEVELS[:-1])} or {settings.YEAR_LEVELS[-1]}: it is printed on the report."
     if not EMAIL_RE.match(s["parent_email"]):
         errors["parent_email"] = "Enter one valid email address, e.g. parent@gmail.com."
     if s["parent_email_2"] and not EMAIL_RE.match(s["parent_email_2"]):
@@ -590,6 +683,70 @@ def student_profile(request: Request, student_id: str):
                   recurring=marking.recurring_weaknesses(prog), skills=marking.skill_summary(prog))
 
 
+# ---------------------------------------------------------------- insights
+@app.get("/insights", response_class=HTMLResponse)
+def insights(request: Request, test: str | None = None):
+    """The whole class on one mock: averages, bands, weakest skills and hardest questions.
+    Only sheets a person has checked, with every Writing mark in, count."""
+    keys = storage.load_keys()
+    if test not in keys:
+        test = _current_test(keys, storage.list_results()) if keys else None
+    data = None
+    if test:
+        key = keys[test]
+        students = storage.load_students()
+        rs = [r for r in parent_reports.sheets(test)
+              if r["status"] in marking.CHECKED and not marking.needs_writing(r) and not marking.unresolved_flags(r)]
+        rows = []
+        for r in rs:
+            sc = marking.score(r, key)
+            rows.append({"r": r, "sc": sc, "name": students.get(r.get("student_id"), {}).get("name") or r.get("student_id")})
+        if rows:
+            n = len(rows)
+            totals = [x["sc"]["total"] for x in rows]
+            sections = [{"label": sec["label"], "marks": sec["marks"],
+                         "avg": sum(x["sc"]["sections"][sec["code"]]["scaled"] or 0 for x in rows) / n}
+                        for sec in settings.SECTIONS]
+            if settings.WRITING:
+                sections.append({"label": settings.WRITING["label"], "marks": settings.WRITING["marks"],
+                                 "avg": sum(x["sc"]["writing"]["mark"] for x in rows) / n})
+            bands = [{"name": name, "n": sum(settings.band_for(t)[0] == name for t in totals)}
+                     for _, name, _ in settings.BANDS]
+            skill = {}
+            for x in rows:
+                for sk in x["sc"]["skills"]:
+                    a = skill.setdefault(sk["skill"], [0, 0])
+                    a[0] += sk["correct"]
+                    a[1] += sk["total"]
+            per_q = {}
+            section_of = {}
+            for sec in settings.SECTIONS:
+                for item in key["sections"].get(sec["code"]) or []:
+                    section_of[item["skill"]] = sec["label"]
+                    per_q[(sec["code"], item["q"])] = {"section": sec["label"], "q": item["q"], "skill": item["skill"],
+                                                       "answer": item["answer"], "right": 0, "picked": {}}
+            for x in rows:
+                ans = marking.final_answers(x["r"])
+                for (code, q), d in per_q.items():
+                    given = ans.get(f"{code}{q}")
+                    d["right"] += given == d["answer"]
+                    if given != d["answer"]:
+                        d["picked"][given or "blank"] = d["picked"].get(given or "blank", 0) + 1
+            hardest = sorted(per_q.values(), key=lambda d: (d["right"], d["section"], d["q"]))[:6]
+            for d in hardest:
+                d["common"] = max(d["picked"], key=d["picked"].get) if d["picked"] else None
+            skills = sorted(({"skill": k, "section": section_of.get(k, ""), "correct": c, "total": t,
+                              "pct": round(100 * c / t) if t else 0} for k, (c, t) in skill.items()),
+                            key=lambda d: (d["pct"], d["skill"]))
+            ranked = sorted(rows, key=lambda x: -x["sc"]["total"])
+            data = {"n": n, "avg": sum(totals) / n, "high": max(totals), "low": min(totals), "bands": bands,
+                    "sections": sections, "skills": skills, "hardest": hardest,
+                    "ranked": [{"name": x["name"], "student_id": x["r"].get("student_id"), "total": x["sc"]["total"],
+                                "band": settings.band_for(x["sc"]["total"])[0]} for x in ranked],
+                    "waiting": len(parent_reports.sheets(test)) - n}
+    return render(request, "insights.html", keys=keys, test=test, data=data, min_q=rules.MIN_Q)
+
+
 # ---------------------------------------------------------------- reports
 @app.get("/reports", response_class=HTMLResponse)
 def reports(request: Request, test: str | None = None):
@@ -707,11 +864,33 @@ def report_zip(request: Request, test_id: str):
             z.write(built / f"{r['student_id']}.pdf", f"{who} - {key['title']} report.pdf")
             z.write(_corrections_pdf(r), f"{who} - {key['title']} corrections.pdf")
             n += 1
+        for fname, label in (("tutor_tags.csv", "Tutor - question tags"), ("tutor_subskills.csv", "Tutor - sub-skills")):
+            if n and (built / fname).exists():
+                z.write(built / fname, f"{label} - {key['title']}.csv")
     if not n:
         raise HTTPException(404, "No verified sheets for this mock yet")
     audit(request, "download-zip", test=test_id, count=n)
     return Response(buf.getvalue(), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{_safe_name(key["title"])} reports.zip"'})
+
+
+@app.get("/reports/{test_id}/tutor/{kind}.csv")
+def report_tutor_csv(request: Request, test_id: str, kind: str):
+    """Tutors only: every question's sub-skill tag per student (tags), or right/asked per sub-skill (subskills)."""
+    if kind not in ("tags", "subskills"):
+        raise HTTPException(404, "Unknown file")
+    key = storage.load_key(test_id)
+    try:
+        built = parent_reports.ready_dir(test_id)
+    except parent_reports.Unavailable as e:
+        raise HTTPException(UNAVAILABLE_STATUS[e.state], e.message)
+    path = built / f"tutor_{kind}.csv"
+    if not path.exists():
+        raise HTTPException(404, "Rebuild the reports to make this file")
+    audit(request, "download-tutor-csv", test=test_id, kind=kind)
+    name = "question tags" if kind == "tags" else "sub-skills"
+    return Response(path.read_bytes(), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="Tutor - {name} - {_safe_name(key["title"])}.csv"'})
 
 
 @app.post("/reports/{test_id}/{upload_id}/approve")
@@ -820,7 +999,7 @@ def report_send_all(request: Request, test_id: str, tasks: BackgroundTasks):
 # ---------------------------------------------------------------- settings + files
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, error: str | None = None):
-    return render(request, "settings.html",
+    return render(request, "settings.html", writing_rubric=marking.writing_rubric(),
                   mail_ok=settings.mail_configured(),
                   redirect=settings.redirect_address(),
                   live=settings.live_state(),

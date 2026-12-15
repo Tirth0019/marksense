@@ -132,9 +132,38 @@ def make_result(test_id: str, upload_id: str, student_id: str, answer: str = "A"
     r = {"upload_id": upload_id, "test_id": test_id, "created_at": storage.now_iso(),
          "student_id": student_id, "questions": qs, "overrides": {}, "status": status, "error": None}
     if writing is not None:
-        r["writing"] = writing
+        set_writing(r, writing)
     storage.save_result(r)
     return r
+
+
+def split_writing(total: float) -> dict:
+    """A Writing total spread over the rubric's criteria (halves allowed, each within its maximum)."""
+    import marking
+    rubric = marking.writing_rubric()
+    left, out = float(total), {}
+    for i, c in enumerate(rubric):
+        share = left if i == len(rubric) - 1 else min(c["max"], round(left / (len(rubric) - i) * 2) / 2)
+        out[c["key"]] = share
+        left -= share
+    assert abs(sum(out.values()) - total) < 1e-9 and all(0 <= v <= c["max"] for v, c in zip(out.values(), rubric)), total
+    return out
+
+
+def set_writing(r: dict, total: float | None) -> dict:
+    """Give a result this Writing total, as a tutor would: every criterion filled in."""
+    import marking
+    if marking.writing_rubric():
+        r["writing_rubric"] = split_writing(total) if total is not None else {}
+        r["writing"] = marking.writing_mark(r)
+    else:
+        r["writing"] = total
+    return r
+
+
+def writing_form(total: float) -> dict:
+    """The check page's Writing fields for this total."""
+    return {f"w_{k}": f"{v:g}" for k, v in split_writing(total).items()}
 
 
 def set_live(on: bool = True) -> None:

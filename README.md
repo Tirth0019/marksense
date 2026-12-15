@@ -61,7 +61,7 @@ of the mock together**, once every sheet is checked and has its Writing mark, so
 every report. It runs in a background thread (about 1 s a student). A fingerprint of every input
 (answers, Writing marks, names, years, engine, config, banks) is stored with the build: a report whose
 inputs changed is never previewed, zipped or sent until it is rebuilt. Her bank is checked question by
-question against the imported answer key before a build. School cut-offs are off (`SHOW_CUTOFFS`).
+question against the imported answer key before a build. School cut-offs are on (`SHOW_CUTOFFS`). The template is `REPORT_STYLE` (default `simple`, the Classic report the client approved on 15 Dec).
 
 Scoring: each section's marks and the hand-entered Writing mark come from `settings.py`
 (`SECTIONS[*]["marks"]`, `WRITING`), so the 400 split is a settings change. Answer keys come from her
@@ -110,8 +110,10 @@ pdftoppm -r 150 -png tmp.pdf tmp && python3 omr_reader.py tmp-1.png
 Read **PRODUCTION.md**: server setup, mock-day process, go-live gate, incident playbook.
 
 Confirmed with the client: 3 × 35 questions, options A–D, sender admin@strivetothrive.com.au.
-Bands from the client: Excellent 235+, Good 210–234, Developing below 210 (`BANDS_OUT_OF = 400`), judged
-on the total as printed on the report (rounded, `rules.shown_total`): 234.6 prints 235 and is Excellent.
+Bands from the client (v1.1, December 2026): Likely well prepared 245+, Some improvement needed 220–244, Alright, but needs
+significant improvement 200–219, Developing under 200 (`BANDS_OUT_OF = 400`), judged on the total as printed (rounded).
+v1.1 report: 4 pages in her palette; Writing = 5 criteria from `report_engine/config/writing_rubric.csv`; skill
+descriptions and the weekly plan in `skill_descriptions.csv` and `weekly_plan.csv` (drafts for her approval).
 Scoring confirmed: RC, QR, AR each correct ÷ 35 × 100, Writing out of 100 by hand, total 400.
 Her report engine (v0.5.0) with her WhatsApp answers: 3 bands, Writing required, cut-offs hidden,
 skill levels Strong 70%+ / Developing 45–69% / Needs focus under 45% (min 3 questions, `report_engine/rules.py`).

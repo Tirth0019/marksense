@@ -2,7 +2,7 @@
 {% block title %}Settings{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Settings</h1><p>Read-only, except the parent-email switch. Change the rest in <code>settings.py</code> or the server's environment.</p></div>
+  <div><h1>Settings</h1><p>How MarkSense is set up for {{ settings.CENTRE_NAME }}. To change anything other than parent emails, contact {{ settings.SERVICE_CONTACT or "your MarkSense provider" }}.</p></div>
 </div>
 {% set qp = request.query_params %}
 {% if error %}<div class="notice warn" role="alert">{{ error }}</div>{% endif %}
@@ -53,8 +53,15 @@
     <span class="muted">(out of {{ settings.BANDS_OUT_OF }})</span>{% if not settings.BANDS_CONFIRMED %} <span class="tag">To confirm</span>{% endif %}</dd>
   <dt>Skills</dt><dd>Strong {{ rules.STRONG_FROM }}%+ · Developing {{ rules.DEVELOPING_FROM }}–{{ rules.STRONG_FROM - 1 }}% · Needs focus under {{ rules.DEVELOPING_FROM }}%,
     judged only with {{ rules.MIN_Q }}+ questions in a mock; recurring when Needs focus in {{ settings.RECURRING_MIN_MOCKS }}+ mocks.</dd>
-  <dt>Parent report</dt><dd>The centre's report (3 pages), built for the whole mock once every sheet is checked and has its Writing mark.
-    <div class="muted small">School cut-offs: {{ "shown" if settings.SHOW_CUTOFFS else "hidden (SHOW_CUTOFFS is off)" }}. Correction sheets are for staff only: in the ZIP, never emailed.</div></dd>
+  <dt>Writing</dt><dd>{% for c in writing_rubric %}{{ c.label }} {{ '%g'|format(c.max) }}{% if not loop.last %} · {% endif %}{% else %}One mark out of {{ settings.WRITING.marks }}{% endfor %}</dd>
+  <dt>Parent report</dt><dd>4 pages, built for the whole mock once every sheet is checked and has all its Writing marks.
+    <div class="muted small">School cut-offs: {{ "shown" if settings.SHOW_CUTOFFS else "not shown" }}. Correction sheets are for staff only: in the ZIP, never emailed.</div></dd>
+</dl>
+</div>
+
+<details class="card tech">
+<summary>Technical details (for your MarkSense provider)</summary>
+<dl class="kv">
   <dt>Options</dt><dd>{{ settings.OPTIONS|join(", ") }}</dd>
   <dt>Email server</dt><dd>{{ settings.SMTP_HOST or "Not set" }}:{{ settings.SMTP_PORT }}
     <span class="status {{ 'approved' if mail_ok else 'retake-photo' }}" style="margin-left:.5rem"><span class="dot"></span>{{ "Login configured" if mail_ok else "Login not configured" }}</span></dd>
@@ -63,5 +70,5 @@
   <dt>Enrol link</dt><dd>{{ settings.ENROL_URL or "None" }}{% if "PLACEHOLDER" in settings.ENROL_URL %} <span class="tag">Placeholder</span>{% endif %}</dd>
   <dt>Offer text</dt><dd>{{ settings.OFFER_TEXT or "None" }}{% if "PLACEHOLDER" in settings.OFFER_TEXT %} <span class="tag">Placeholder</span>{% endif %}</dd>
 </dl>
-</div>
+</details>
 {% endblock %}

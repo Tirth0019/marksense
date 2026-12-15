@@ -8,6 +8,7 @@ import support
 from support import call
 
 import app
+import marking
 import parent_reports
 import settings
 import storage
@@ -47,8 +48,8 @@ class StudentRoutesTest(unittest.TestCase):
             "bad 2nd email": ({"student_id": "200002", "parent_email_2": "nope"}, "or leave this empty"),
             "same 2nd email": ({"student_id": "200002", "parent_email_2": "mum@x.com"}, "same as the first"),
             "excel formula": ({"student_id": "200002", "name": "=HYPERLINK(1)"}, "start with"),
-            "no year": ({"student_id": "200002", "year": ""}, "Choose Year 4 or Year 5"),
-            "year 6": ({"student_id": "200002", "year": "Year 6"}, "Choose Year 4 or Year 5"),
+            "no year": ({"student_id": "200002", "year": ""}, "Choose Year 4, Year 5 or Year 6"),
+            "year 7": ({"student_id": "200002", "year": "Year 7"}, "Choose Year 4, Year 5 or Year 6"),
         }
         for label, (over, message) in cases.items():
             with self.subTest(label):
@@ -215,14 +216,14 @@ class ApprovedFlowTest(unittest.TestCase):
         res = self.post("/reports/mock_test_1/u1/approve")
         self.assertEqual(res.status, 409)
         self.assertIn("Writing", res.text)
-        self.assertEqual(self.post("/results/mock_test_1/u1/writing", {"writing": "101"}).status, 400)
-        self.assertEqual(self.post("/results/mock_test_1/u1/writing", {"writing": "71.5"}).status, 303)
+        self.assertEqual(self.post("/results/mock_test_1/u1/writing", {**support.writing_form(70), "w_ideas": "21"}).status, 400)
+        self.assertEqual(self.post("/results/mock_test_1/u1/writing", support.writing_form(71.5)).status, 303)
         self.assertEqual(self.post("/reports/mock_test_1/u1/approve").status, 303)
         self.assertEqual(self.status("u1"), "Approved")
 
     def test_changing_writing_after_approval_needs_fresh_approval(self):
         self.post("/reports/mock_test_1/u1/approve")
-        self.post("/results/mock_test_1/u1/writing", {"writing": "61"})
+        self.post("/results/mock_test_1/u1/writing", support.writing_form(61))
         r = storage.load_result("mock_test_1", "u1")
         self.assertEqual((r["status"], r["writing"]), ("Verified", 61))
         self.assertIn('"writing"', settings.LOG_FILE.read_text())
@@ -255,7 +256,7 @@ class ApprovedFlowTest(unittest.TestCase):
     def test_nothing_is_sent_from_an_out_of_date_build(self):
         self.build()
         self.post("/reports/mock_test_1/u1/approve")
-        self.post("/results/mock_test_1/u2/writing", {"writing": "70"})    # Ben's mark: class average moves
+        self.post("/results/mock_test_1/u2/writing", support.writing_form(70))    # Ben's mark: class average moves
         self.assertEqual(parent_reports.status("mock_test_1")["state"], "stale")
         self.assertEqual(self.post("/reports/mock_test_1/u1/send").status, 503)
         self.assertEqual(call(app.app, "GET", "/reports/mock_test_1/download.zip").status, 503)
@@ -332,7 +333,19 @@ class ReviewTest(unittest.TestCase):
         self.assertIn("acell blank", page)
         self.assertIn("acell multiple", page)
         self.assertIn("acell unclear", page)
-        self.assertIn('name="writing"', page)
+
+    def test_two_answers_show_as_wrong_and_score_zero(self):
+        r = storage.load_result("mock_test_1", "u1")
+        key = storage.load_key("mock_test_1")
+        r["questions"]["RC1"].update(answer=settings.MULTIPLE_MARK, flagged=False, reason="multiple")
+        storage.save_result(r)
+        page = call(app.app, "GET", "/review/mock_test_1/u1").text
+        self.assertIn('selected>2+ (wrong)</option>', page)
+        right = key["sections"]["RC"][0]["answer"]
+        self.assertNotEqual(marking.final_answers(r)["RC1"], right)
+        self.assertNotIn("RC1", marking.unresolved_flags(r))
+        for key in ("ideas", "structure", "vocabulary", "grammar", "task", "strength", "next"):
+            self.assertIn(f'name="w_{key}"', page)
 
     def test_verify_refused_while_flags_unresolved(self):
         res = call(app.app, "POST", "/review/mock_test_1/u1", {"q_RC2": "B", "action": "verify"})
@@ -341,20 +354,34 @@ class ReviewTest(unittest.TestCase):
 
     def test_resolve_change_and_verify_with_writing(self):
         res = call(app.app, "POST", "/review/mock_test_1/u1",
-                   {"q_RC2": "B", "q_QR5": "blank", "q_AR1": "C", "q_AR2": "A", "writing": "55.5",
-                    "action": "verify"})
+                   {"q_RC2": "B", "q_QR5": "blank", "q_AR1": "C", "q_AR2": "A", **support.writing_form(55.5),
+                    "w_strength": "Clear  opening", "w_next": "Use paragraphs", "action": "verify"})
         self.assertEqual(res.location, "/scan?test=mock_test_1")
         r = storage.load_result("mock_test_1", "u1")
         self.assertEqual(r["overrides"], {"RC2": "B", "QR5": None, "AR1": "C"})   # AR2 = as read: no override
         self.assertEqual((r["status"], r["verified_by"], r["writing"]), ("Verified", "tutor", 55.5))
+        self.assertEqual((r["writing_strength"], r["writing_next"]), ("Clear opening", "Use paragraphs"))
         self.assertIn("acell changed", call(app.app, "GET", "/review/mock_test_1/u1").text)
 
     def test_bad_writing_mark_is_rejected(self):
-        for bad in ("abc", "-1", "100.5", "60.3"):
+        for bad in ("abc", "-1", "20.5", "10.3"):
             with self.subTest(bad):
-                res = call(app.app, "POST", "/review/mock_test_1/u1", {"writing": bad})
-                self.assertIn("error=Writing", res.location)
-                self.assertNotIn("writing", storage.load_result("mock_test_1", "u1"))
+                res = call(app.app, "POST", "/review/mock_test_1/u1", {**support.writing_form(60), "w_ideas": bad})
+                self.assertIn("error=Ideas+and+content", res.location)
+                self.assertNotIn("writing_rubric", storage.load_result("mock_test_1", "u1"))
+
+    def test_one_missing_criterion_blocks_the_writing_mark(self):
+        form = support.writing_form(60)
+        form["w_grammar"] = ""
+        call(app.app, "POST", "/review/mock_test_1/u1", form)
+        r = storage.load_result("mock_test_1", "u1")
+        self.assertIsNone(marking.writing_mark(r))
+        self.assertEqual(marking.missing_criteria(r), ["Grammar and punctuation"])
+        self.assertTrue(marking.needs_writing(r))
+        form["w_grammar"] = "12"
+        call(app.app, "POST", "/review/mock_test_1/u1", form)
+        r = storage.load_result("mock_test_1", "u1")
+        self.assertEqual(marking.writing_mark(r), sum(float(v) for v in form.values()))
 
 
 class OutputsTest(unittest.TestCase):
@@ -386,7 +413,14 @@ class OutputsTest(unittest.TestCase):
         self.assertEqual((res.status, res.headers["content-type"]), (200, "application/zip"))
         z = zipfile.ZipFile(io.BytesIO(res.body))
         names = sorted(z.namelist())
-        self.assertEqual(len(names), 4)
+        self.assertEqual(len(names), 6)           # 2 students x (report + corrections) + 2 tutor CSVs
+        self.assertIn("Tutor - sub-skills - Mock Test 1.csv", names)
+        tags = z.read("Tutor - question tags - Mock Test 1.csv").decode("utf-8-sig")
+        self.assertIn("Sub-skill", tags.splitlines()[0])
+        self.assertEqual(len(tags.strip().splitlines()), 1 + 2 * 105)   # every question for both students
+        tutor = call(app.app, "GET", "/reports/mock_test_1/tutor/subskills.csv")
+        self.assertEqual(tutor.status, 200)
+        self.assertEqual(call(app.app, "GET", "/reports/mock_test_1/tutor/other.csv").status, 404)
         self.assertEqual(z.read("Ava Lee (200001) - Mock Test 1 report.pdf"),        # her report, as built
                          (settings.REPORT_DIR / "mock_test_1" / "parent" / "200001.pdf").read_bytes())
         self.assertTrue(all("/" not in n and ".." not in n for n in names))
@@ -432,8 +466,8 @@ class StudentImportTest(unittest.TestCase):
         no_year = self.upload("name,parent_email\nA,a@x.com\n")             # year column is required
         self.assertEqual(no_year.status, 400)
         self.assertIn("name, year and parent_email", no_year.text)
-        bad_year = self.upload("name,year,parent_email\nA,Year 6,a@x.com\n")
-        self.assertIn("Choose Year 4 or Year 5", bad_year.text)
+        bad_year = self.upload("name,year,parent_email\nA,Year 7,a@x.com\n")
+        self.assertIn("Choose Year 4, Year 5 or Year 6", bad_year.text)
 
 
 class ServiceModeTest(unittest.TestCase):
