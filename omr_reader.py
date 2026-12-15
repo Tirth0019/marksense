@@ -3,7 +3,7 @@
 Pipeline:
   1. find the four corner squares
   2. warp the page flat to a fixed pixel grid (PX_PER_MM)
-  3. measure the fill ratio of every bubble from layout.py
+  3. find each row of bubbles on the page (photos bend), measure how dark every bubble is
   4. decide each question: answer / blank / FLAGGED  (never guess)
 
 Rule from the plan: prefer flagging. A flag costs a tutor ten seconds,
@@ -93,21 +93,117 @@ def _warp(img: np.ndarray) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- step 3
-def _fill_ratios(warped: np.ndarray) -> dict[tuple[str, str], float]:
-    # Local threshold copes with shadows across the page.
-    th = cv2.adaptiveThreshold(cv2.GaussianBlur(warped, (3, 3), 0), 255,
-                               cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV,
-                               61, 15)
-    r = int(L.BUBBLE_R * PX_PER_MM * 0.7)  # inner circle: ignore printed outline
-    mask = np.zeros((2 * r + 1, 2 * r + 1), np.uint8)
-    cv2.circle(mask, (r, r), r, 255, -1)
-    area = cv2.countNonZero(mask)
+# Real photos are never perfectly flat: a page lying over a book edge or curling slightly bends the
+# grid by up to a row after the corner warp. So each row of bubbles is found on the page itself:
+#   - darkness = how much darker than the paper around it (shadows and grey paper cancel out)
+#   - every printed bubble, empty or filled, is a dark ring: a ring detector finds them
+#   - each block (Student ID, each section) is anchored at its first and last row, where blank paper
+#     beyond the grid stops it locking one row off, then followed row by row (small steps only)
+#   - the two passes (from the top, from the bottom) must agree, or the row is flagged
+TRACK_STEP = 8          # px a row may move relative to the row before it
+ANCHOR_DY, ANCHOR_DX = 44, 30   # px the first / last row may be off after the warp
+AGREE_PX = 6
+
+
+def _dark_map(warped: np.ndarray) -> np.ndarray:
+    paper = cv2.morphologyEx(warped, cv2.MORPH_CLOSE, np.ones((41, 41), np.uint8)).astype(np.float32)
+    return np.clip(1 - warped.astype(np.float32) / np.maximum(paper, 1), 0, 1)
+
+
+def _ring_map(dark: np.ndarray) -> np.ndarray:
+    r = L.BUBBLE_R * PX_PER_MM
+    k = int(r * 1.4) + 1
+    yy, xx = np.mgrid[-k:k + 1, -k:k + 1]
+    rr = np.sqrt(xx * xx + yy * yy)
+    ring = ((rr >= 0.8 * r) & (rr <= 1.1 * r)).astype(np.float32)
+    around = ((rr >= 1.18 * r) & (rr <= 1.35 * r)).astype(np.float32)
+    return cv2.filter2D(dark, -1, ring / ring.sum() - around / around.sum())
+
+
+def _blocks() -> list[list[list]]:
+    """Each block is a list of rows; a row of bubbles moves together."""
+    ids = L.id_bubbles()
+    out = [[[b for b in ids if b.value == str(d)] for d in range(10)]]
+    ans = L.answer_bubbles()
+    for s in settings.SECTIONS:
+        out.append([[b for b in ans if b.group == f"{s['code']}{q}"]
+                    for q in range(1, settings.QUESTIONS_PER_SECTION + 1)])
+    return out
+
+
+def _pts(row) -> np.ndarray:
+    return np.array([(b.x * PX_PER_MM, b.y * PX_PER_MM) for b in row])
+
+
+def _score(S: np.ndarray, pts: np.ndarray, dx: int, dy: int) -> float:
+    h, w = S.shape
+    xs = np.clip(np.round(pts[:, 0] + dx).astype(int), 0, w - 1)
+    ys = np.clip(np.round(pts[:, 1] + dy).astype(int), 0, h - 1)
+    return float(S[ys, xs].mean())
+
+
+def _anchor(S, rows, top: bool) -> tuple[int, int]:
+    r0, r1 = _pts(rows[0 if top else -1]), _pts(rows[1 if top else -2])
+    beyond = r0 + (r0 - r1)                       # where a row would be past the end: blank paper
+    side = r0[1] - r0[0]                          # one bubble to the right
+    best = (-9.0, 0, 0)
+    for dy in range(-ANCHOR_DY, ANCHOR_DY + 1, 2):
+        for dx in range(-ANCHOR_DX, ANCHOR_DX + 1, 2):
+            s = (_score(S, r0, dx, dy) + _score(S, r1, dx, dy) - 1.5 * _score(S, beyond, dx, dy)
+                 - 0.75 * _score(S, np.vstack([r0[-1:] + side, r1[-1:] + side]), dx, dy)
+                 - 0.75 * _score(S, np.vstack([r0[:1] - side, r1[:1] - side]), dx, dy))
+            if s > best[0]:
+                best = (s, dx, dy)
+    return best[1], best[2]
+
+
+def _track(S, rows, order, start) -> dict[int, tuple[int, int, float]]:
+    out, (dx, dy) = {}, start
+    for i in order:
+        p = _pts(rows[i])
+        best = (-9.0, dx, dy)
+        for ddy in range(-TRACK_STEP, TRACK_STEP + 1):
+            for ddx in range(-TRACK_STEP, TRACK_STEP + 1):
+                s = _score(S, p, dx + ddx, dy + ddy)
+                if s > best[0]:
+                    best = (s, dx + ddx, dy + ddy)
+        _, dx, dy = best
+        out[i] = (dx, dy, best[0])
+    return out
+
+
+def _row_offsets(S: np.ndarray) -> dict[tuple[str, str], tuple[int, int, bool]]:
+    """(group, value) -> (dx, dy, sure) in warped pixels."""
+    res = {}
+    for rows in _blocks():
+        n = len(rows)
+        down = _track(S, rows, range(n), _anchor(S, rows, True))
+        up = _track(S, rows, range(n - 1, -1, -1), _anchor(S, rows, False))
+        for i, row in enumerate(rows):
+            a, b = down[i], up[i]
+            pick = a if a[2] >= b[2] else b
+            sure = abs(a[0] - b[0]) <= AGREE_PX and abs(a[1] - b[1]) <= AGREE_PX
+            for bub in row:
+                res[(bub.group, bub.value)] = (pick[0], pick[1], sure)
+    return res
+
+
+def _fill_ratios(warped: np.ndarray):
+    """Darkness inside each bubble (0 = paper, 1 = black), measured where the bubble really is.
+    Returns (fills, offsets)."""
+    dark = _dark_map(warped)
+    off = _row_offsets(_ring_map(dark))
+    r = int(L.BUBBLE_R * PX_PER_MM * 0.6)         # inner part: ignore the printed outline
+    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    mask = (xx * xx + yy * yy) <= r * r
+    h, w = dark.shape
     out = {}
     for b in L.all_bubbles():
-        x, y = int(b.x * PX_PER_MM), int(b.y * PX_PER_MM)
-        patch = th[y - r:y + r + 1, x - r:x + r + 1]
-        out[(b.group, b.value)] = cv2.countNonZero(cv2.bitwise_and(patch, mask)) / area
-    return out
+        dx, dy, _ = off[(b.group, b.value)]
+        x = min(max(int(round(b.x * PX_PER_MM + dx)), r), w - r - 1)
+        y = min(max(int(round(b.y * PX_PER_MM + dy)), r), h - r - 1)
+        out[(b.group, b.value)] = float(dark[y - r:y + r + 1, x - r:x + r + 1][mask].mean())
+    return out, off
 
 
 # ---------------------------------------------------------------- step 4
@@ -135,7 +231,8 @@ def read_sheet(path: Path, debug_dir: Path | None = None) -> SheetRead:
     if img is None:
         raise SheetNotFound("image could not be opened")
     warped = _warp(img)
-    ratios = _fill_ratios(warped)
+    ratios, offsets = _fill_ratios(warped)
+    unsure = {g for (g, _), (_, _, sure) in offsets.items() if not sure}
 
     grouped: dict[str, dict[str, float]] = {}
     for (group, value), f in ratios.items():
@@ -145,7 +242,7 @@ def read_sheet(path: Path, debug_dir: Path | None = None) -> SheetRead:
     digits, id_flagged = [], False
     for col in range(settings.ID_DIGITS):
         q = _decide(grouped[f"ID{col}"])
-        if q.answer is None:
+        if q.answer is None or f"ID{col}" in unsure:
             id_flagged = True
             digits.append("?")
         else:
@@ -153,18 +250,26 @@ def read_sheet(path: Path, debug_dir: Path | None = None) -> SheetRead:
     student_id = "".join(digits)
 
     questions = {g: _decide(f, settings.MULTIPLE_IS_WRONG) for g, f in grouped.items() if not g.startswith("ID")}
+    for g in unsure & set(questions):       # could not be sure where this row is on the photo
+        questions[g] = QuestionRead(None, True, "ambiguous", questions[g].fills)
+    # Two answers count as wrong only on a sheet that otherwise reads cleanly. On a sheet with
+    # anything unclear, a "double" may be a misread, so a person decides it like any other flag.
+    if id_flagged or any(q.flagged for q in questions.values()):
+        for g, q in questions.items():
+            if q.answer == settings.MULTIPLE_MARK:
+                questions[g] = QuestionRead(None, True, "multiple", q.fills)
     any_flag = id_flagged or any(q.flagged for q in questions.values())
 
     debug_path = None
     if debug_dir:
         debug_path = str(debug_dir / f"{path.stem}_warped.jpg")
-        _draw_debug(warped, questions, debug_path)
+        _draw_debug(warped, questions, debug_path, offsets)
 
     return SheetRead(student_id if not id_flagged else None, id_flagged, questions,
                      "Needs review" if any_flag else "Uploaded", debug_path)
 
 
-def _draw_debug(warped, questions, out_path) -> None:
+def _draw_debug(warped, questions, out_path, offsets=None) -> None:
     vis = cv2.cvtColor(warped, cv2.COLOR_GRAY2BGR)
     r = int(L.BUBBLE_R * PX_PER_MM)
     for b in L.answer_bubbles():
@@ -177,7 +282,8 @@ def _draw_debug(warped, questions, out_path) -> None:
         elif q.answer == b.value:
             colour = (0, 180, 0)
         if colour:
-            cv2.circle(vis, (int(b.x * PX_PER_MM), int(b.y * PX_PER_MM)), r + 2, colour, 2)
+            dx, dy, _ = (offsets or {}).get((b.group, b.value), (0, 0, True))
+            cv2.circle(vis, (int(b.x * PX_PER_MM + dx), int(b.y * PX_PER_MM + dy)), r + 2, colour, 2)
     cv2.imwrite(out_path, vis)
 
 

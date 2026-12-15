@@ -143,12 +143,13 @@ if REPORT_STYLE not in REPORT_STYLES:
 YEAR_LEVELS = ["Year 4", "Year 5", "Year 6"]   # printed on the report; every year sits the same papers (Year 6 added 15 Dec: on her contact list)
 
 
-# --- Reader thresholds (tuned on Day 3) --------------------------------------
-# Fill ratio = share of dark pixels inside the bubble's inner circle.
-FILL_BLANK = 0.18        # below this: clearly empty
+# --- Reader thresholds (retuned 16 Dec 2026 on real phone photos) -----------
+# Fill = how much darker than the paper the inside of a bubble is (0 = paper, 1 = black ink).
+# On real photos an empty bubble reads about 0.05-0.20 (printed letter) and a filled one 0.6-0.95.
+FILL_BLANK = 0.24        # below this: clearly empty (real empties: up to ~0.21)
 FILL_MARKED = 0.45       # at or above this: clearly filled
 # Anything between BLANK and MARKED is "ambiguous" -> flagged, never guessed.
-MIN_GAP = 0.20           # top fill must beat runner-up by this much
+MIN_GAP = 0.25           # top fill must beat runner-up by this much
 MAX_LONG_SIDE = 3000     # shrink huge phone photos (step 2.5)
 
 # --- Email (C9): Brevo SMTP relay -------------------------------------------
