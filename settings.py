@@ -80,7 +80,7 @@ OPTIONS = ["A", "B", "C", "D"]               # confirmed by client: 4 options
 # The answer is stored as MULTIPLE_MARK, which never matches a key. Set False to flag them for a person again.
 MULTIPLE_IS_WRONG = True
 MULTIPLE_MARK = "*"
-ID_DIGITS = 6
+ID_DIGITS = 3            # student IDs are 3 digits (client, 16 Dec 2026): 101-899; 9xx = demo
 
 
 def max_total() -> float:
@@ -180,6 +180,10 @@ LIVE_FILE = DATA_DIR / "live_mode.json"
 # ENROL_URL and OFFER_TEXT come from /etc/marksense.env (restart to apply). Empty leaves that line,
 # and the "Book the next mock" button, out of the email. go_live_check.py FAILS if either says PLACEHOLDER.
 EMAIL_SIGN_OFF = f"The {CENTRE_NAME} team"
+# Who signs the results email (client 16 Dec 2026)
+SIGNER_NAME = os.environ.get("SIGNER_NAME", "Shivan Bhargava")
+SIGNER_TITLE = "Founder & Academic Director"
+SIGNER_CENTRE = "Strive to Thrive Education Centre"
 ENROL_URL = os.environ.get("ENROL_URL", "").strip()
 ENROL_BUTTON = "Book the next mock"
 OFFER_TEXT = os.environ.get("OFFER_TEXT", "").strip()
@@ -210,6 +214,9 @@ def redirect_address() -> str | None:
 # --- Ops ---------------------------------------------------------------------
 # Hostname the dashboard is served on; POSTs from any other origin are refused (CSRF).
 PUBLIC_HOST = os.environ.get("PUBLIC_HOST", "")
+# Where the "View the detailed report" button in the results email points.
+PUBLIC_URL = (os.environ.get("PUBLIC_URL", "").rstrip("/")
+              or (f"https://{PUBLIC_HOST}" if PUBLIC_HOST else "https://marks.strivetothrive.com.au"))
 SEND_DELAY_SECONDS = 2.0   # pause between emails in "Email all ready" (Gmail rate limits)
 LOG_FILE = DATA_DIR / "audit.log"
 USERS_FILE = DATA_DIR / "users.json"    # logins (scrypt hashes); tools/set_password.py

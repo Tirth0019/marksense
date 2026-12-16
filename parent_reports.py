@@ -263,6 +263,9 @@ def build(test_id: str) -> dict:
             builder(sid, key["title"], None, inp=inp, path=str(tmp / f"{sid}.pdf"), show_cutoffs=settings.SHOW_CUTOFFS)
         from report_engine import tutor_tags
         tutor_tags.write(inp, str(tmp))   # tutors' per-question sub-skill tags; staff only, never emailed
+        from report_engine import simple_report as _sr
+        summaries = {sid: _sr.email_summary(sid, key["title"], inp) for sid in inp["students"]}
+        (tmp / "summaries.json").write_text(json.dumps(summaries, indent=2))   # what the results email shows
         manifest = {"fingerprint": fp, "built_at": storage.now_iso(), "students": list(inp["students"]),
                     "class_size": len(inp["students"])}
         (tmp / "build.json").write_text(json.dumps(manifest, indent=2))
@@ -342,6 +345,14 @@ def kick(test_id: str, force: bool = False) -> dict:
         start(test_id)
         st = status(test_id)
     return st
+
+
+def email_summary(test_id: str, student_id: str) -> dict | None:
+    """The scores / strength / focus for this student's results email, from the current build."""
+    try:
+        return json.loads((_dir(test_id) / "summaries.json").read_text()).get(student_id)
+    except (OSError, ValueError):
+        return None
 
 
 def ready_dir(test_id: str):

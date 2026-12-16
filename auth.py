@@ -20,10 +20,10 @@ import time
 import settings
 
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 14, 8, 1
-MIN_LENGTH = 10
+MIN_LENGTH = 8      # client asked for an easy-to-remember admin password (16 Dec 2026); wrong guesses still lock the login
 SESSION_DAYS = 14
 COOKIE = "marksense_session"
-MAX_FAILURES, LOCK_MINUTES = 8, 15
+MAX_FAILURES, LOCK_MINUTES = 5, 30   # tighter, since passwords may be short
 NAME_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789._-")
 
 _lock = threading.Lock()

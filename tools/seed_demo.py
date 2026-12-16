@@ -28,9 +28,9 @@ def main() -> None:
         (settings.KEYS_DIR / f"mock_test_{n}.json").write_text(json.dumps(key, indent=1))
 
     storage.save_students({
-        "100001": {"student_id": "100001", "name": "Aarav Demo-Longname Sharma", "parent_email": "parent1@example.com", "parent_email_2": "parent1b@example.com", "batch": "Sat AM", "opt_out": "", "year": "Year 5"},
-        "100002": {"student_id": "100002", "name": "Mia Demo", "parent_email": "parent2@example.com", "batch": "Sat AM", "opt_out": "", "year": "Year 5"},
-        "100003": {"student_id": "100003", "name": "Opted Out", "parent_email": "parent3@example.com", "batch": "Sun PM", "opt_out": "yes", "year": "Year 4"},
+        "901": {"student_id": "901", "name": "Aarav Demo-Longname Sharma", "parent_email": "parent1@example.com", "parent_email_2": "parent1b@example.com", "batch": "Sat AM", "opt_out": "", "year": "Year 5"},
+        "902": {"student_id": "902", "name": "Mia Demo", "parent_email": "parent2@example.com", "batch": "Sat AM", "opt_out": "", "year": "Year 5"},
+        "903": {"student_id": "903", "name": "Opted Out", "parent_email": "parent3@example.com", "batch": "Sun PM", "opt_out": "yes", "year": "Year 4"},
     })
 
     rnd = random.Random(42)
@@ -45,12 +45,12 @@ def main() -> None:
                 ans = it["answer"] if rnd.random() < skill_rate else rnd.choice(settings.OPTIONS)
                 qs[f"{code}{it['q']}"] = {"answer": ans, "flagged": False, "reason": "", "fills": {}}
         storage.save_result({"upload_id": f"demo-{n}", "test_id": key["test_id"],
-                             "created_at": f"{key['date']}T10:00:00+00:00", "student_id": "100001",
+                             "created_at": f"{key['date']}T10:00:00+00:00", "student_id": "901",
                              "questions": qs, "overrides": {}, "error": None,
                              "writing": round(rnd.uniform(45, 85) * 2) / 2,
                              "status": "Sent" if n < 9 else "Approved" if n == 9 else "Verified",
                              "verified_by": "demo", "verified_at": f"{key['date']}T11:00:00+00:00"})
-    print("demo data created: 10 keys, 3 students, 9 checked results for 100001")
+    print("demo data created: 10 keys, 3 students, 9 checked results for 901")
 
 
 if __name__ == "__main__":

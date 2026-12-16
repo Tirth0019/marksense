@@ -3,8 +3,8 @@
     python3 make_sheet.py                      # -> omr_sheet.pdf (blank, for printing)
     python3 make_sheet.py --fill p.json --out filled.pdf   # pre-filled, for testing
 
-A fill file is {"id": "123456", "answers": {"RC1": "A", "QR7": "C", ...}}.
-Print at 100% / Actual size, never "Fit to page".
+A fill file is {"id": "123", "answers": {"RC1": "A", "QR7": "C", ...}}.
+Print at 100% / Actual size, never "Fit to page" (staff know this; it is no longer printed on the sheet).
 """
 import argparse
 import json
@@ -19,11 +19,15 @@ import settings
 
 TITLE = "Mock Test Answer Sheet"
 INSTRUCTIONS = [
-    "Use a dark pencil. Fill the bubble completely.",
-    "To change an answer, erase it fully.",
-    "Write and bubble your 6-digit student ID.",
-    "Do not fold or mark the four corner squares.",
+    ("Use a BLACK PEN only.", " Fill the bubble completely."),
+    ("Mark only ONE answer", " for each question. Two answers score zero."),
+    ("Pen cannot be erased:", " check before you mark."),
+    ("Write and bubble", f" your {settings.ID_DIGITS}-digit student ID."),
+    ("Do not fold", " or mark the four corner squares."),
 ]
+# "How to mark" examples, right of the Student ID grid. Kept well clear of every bubble the
+# reader looks at (tests/test_reader.py checks the sheet still reads).
+EX_LEFT, EX_TOP = 158.0, 41.0
 
 
 def _y(y_mm: float) -> float:
@@ -77,19 +81,14 @@ def _draw_page(c, fill: dict) -> None:
     else:
         c.drawString(22 * mm, _y(57), "Name: ____________________________________")
     c.drawString(22 * mm, _y(64), "Test: ______________   Date: ______________")
-    for i, line in enumerate(INSTRUCTIONS):
-        c.drawString(22 * mm, _y(71 + i * 4.6), f"\u2022 {line}")
-
-    # Writing mark: written in by the marker, typed in by a tutor (not read by the scanner).
-    # Sits between the instructions (end ~85 mm) and the answer headings (from ~95 mm),
-    # left of the ID grid; tests/test_reader.py checks no bubble is near it.
-    if settings.WRITING:
-        c.setFont("Helvetica-Bold", 8)
-        c.drawString(22 * mm, _y(91), f"{settings.WRITING['label']} mark (marker only):")
-        c.rect(70 * mm, _y(92.4), 14 * mm, 5 * mm)
-        c.setFont("Helvetica", 8)
-        c.drawString(85.5 * mm, _y(91), f"/ {settings.WRITING['marks']:g}")
+    for i, (bold, rest) in enumerate(INSTRUCTIONS):
+        y = _y(71 + i * 4.6)
+        c.setFont("Helvetica-Bold", 9)
+        c.drawString(22 * mm, y, f"\u2022 {bold}")
         c.setFont("Helvetica", 9)
+        c.drawString(22 * mm + c.stringWidth(f"\u2022 {bold}", "Helvetica-Bold", 9), y, rest)
+
+    _how_to_mark(c)
 
     # Student ID grid
     c.setFont("Helvetica-Bold", 8)
@@ -122,8 +121,56 @@ def _draw_page(c, fill: dict) -> None:
 
     c.setFillColor(black)
     c.setFont("Helvetica", 7)
-    c.drawCentredString(L.PAGE_W / 2 * mm, _y(L.PAGE_H - 12),
-                        f"{settings.CENTRE_WEBSITE}  \u00b7  Print at 100% / Actual size")
+    c.drawCentredString(L.PAGE_W / 2 * mm, _y(L.PAGE_H - 12), settings.CENTRE_WEBSITE)
+
+
+def _how_to_mark(c) -> None:
+    """One right way and four wrong ways to mark, drawn small (r 1.7 mm) so nothing reads them."""
+    r = 1.7
+    c.setStrokeColor(HexColor("#BBBBBB"))
+    c.setLineWidth(0.6)
+    c.roundRect((EX_LEFT - 3) * mm, _y(EX_TOP + 44), 47 * mm, 49 * mm, 2 * mm, stroke=1, fill=0)
+    c.setFillColor(black)
+    c.setFont("Helvetica-Bold", 8)
+    c.drawString(EX_LEFT * mm, _y(EX_TOP), "HOW TO MARK")
+    rows = [("right", "Right: fill it in fully"), ("tick", "Wrong: tick"), ("cross", "Wrong: cross"),
+            ("half", "Wrong: half filled"), ("two", "Wrong: two answers")]
+    for i, (kind, text) in enumerate(rows):
+        y = EX_TOP + 6 + i * 7.6
+        good = kind == "right"
+        for j in range(2 if kind == "two" else 1):
+            cx = EX_LEFT + 2.2 + j * 4.6
+            c.setLineWidth(0.5)
+            c.setStrokeColor(black)
+            c.setFillColor(black if good or kind == "two" else white)
+            c.circle(cx * mm, _y(y), r * mm, stroke=1, fill=1)
+            c.setLineWidth(1.1)
+            if kind == "tick":
+                p = c.beginPath()
+                p.moveTo((cx - 1.2) * mm, _y(y)); p.lineTo((cx - 0.3) * mm, _y(y + 1.0))
+                p.lineTo((cx + 1.4) * mm, _y(y - 1.3)); c.drawPath(p, stroke=1, fill=0)
+            elif kind == "cross":
+                c.line((cx - 1.1) * mm, _y(y - 1.1), (cx + 1.1) * mm, _y(y + 1.1))
+                c.line((cx - 1.1) * mm, _y(y + 1.1), (cx + 1.1) * mm, _y(y - 1.1))
+            elif kind == "half":
+                c.setFillColor(black)
+                c.wedge((cx - r) * mm, _y(y + r), (cx + r) * mm, _y(y - r), 90, 180, stroke=0, fill=1)
+        label_x = EX_LEFT + (11.5 if kind == "two" else 7)
+        mx, my = label_x + 1.0, y          # a drawn tick (right) or cross (wrong): no font needed
+        c.setStrokeColor(HexColor("#1F7A45") if good else HexColor("#B3261E"))
+        c.setLineWidth(1.3)
+        if good:
+            p = c.beginPath()
+            p.moveTo((mx - 1.0) * mm, _y(my)); p.lineTo((mx - 0.2) * mm, _y(my + 0.9))
+            p.lineTo((mx + 1.2) * mm, _y(my - 1.1)); c.drawPath(p, stroke=1, fill=0)
+        else:
+            c.line((mx - 0.9) * mm, _y(my - 0.9), (mx + 0.9) * mm, _y(my + 0.9))
+            c.line((mx - 0.9) * mm, _y(my + 0.9), (mx + 0.9) * mm, _y(my - 0.9))
+        c.setStrokeColor(black)
+        c.setFillColor(black)
+        c.setFont("Helvetica", 7.5)
+        c.drawString((label_x + 3.2) * mm, _y(y + 1.0), text)
+    c.setLineWidth(0.5)
 
 
 def _bubbles(c, bubbles, is_filled) -> None:

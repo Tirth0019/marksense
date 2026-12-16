@@ -19,81 +19,81 @@ class StudentRoutesTest(unittest.TestCase):
         support.reset()
 
     def add(self, **over):
-        data = {"student_id": "200001", "name": "Ava Lee", "parent_email": "mum@x.com",
+        data = {"student_id": "201", "name": "Ava Lee", "parent_email": "mum@x.com",
                 "parent_email_2": "", "batch": "Sat AM", "year": "Year 5", **over}
         return call(app.app, "POST", "/students/new", data)
 
-    def test_new_form_suggests_200001_on_an_empty_list(self):
+    def test_new_form_suggests_101_on_an_empty_list(self):
         res = call(app.app, "GET", "/students/new")
         self.assertEqual(res.status, 200)
-        self.assertIn('value="200001"', res.text)
+        self.assertIn('value="101"', res.text)
 
     def test_add_student_with_two_parent_emails(self):
         res = self.add(name="  Zoë   O'Brien ", parent_email="Mum@X.com", parent_email_2="dad@x.com")
-        self.assertEqual((res.status, res.location), (303, "/students/200001?saved=1"))
-        s = storage.load_students()["200001"]
+        self.assertEqual((res.status, res.location), (303, "/students/201?saved=1"))
+        s = storage.load_students()["201"]
         self.assertEqual(s["name"], "Zoë O'Brien")                       # trimmed, unicode kept
         self.assertEqual(storage.parent_emails(s), ["mum@x.com", "dad@x.com"])
-        page = call(app.app, "GET", "/students/200001").text
+        page = call(app.app, "GET", "/students/201").text
         self.assertIn("dad@x.com", page)
-        self.assertIn("/students/200001/sheet.pdf", page)
+        self.assertIn("/students/201/sheet.pdf", page)
 
     def test_validation_errors(self):
         self.add()
         cases = {
             "duplicate id": ({"name": "Other"}, "already belongs to Ava Lee"),
-            "bad id": ({"student_id": "12ab"}, "exactly 6 digits"),
-            "no name": ({"student_id": "200002", "name": " "}, "Enter the student"),
-            "bad email": ({"student_id": "200002", "parent_email": "nope"}, "valid email"),
-            "bad 2nd email": ({"student_id": "200002", "parent_email_2": "nope"}, "or leave this empty"),
-            "same 2nd email": ({"student_id": "200002", "parent_email_2": "mum@x.com"}, "same as the first"),
-            "excel formula": ({"student_id": "200002", "name": "=HYPERLINK(1)"}, "start with"),
-            "no year": ({"student_id": "200002", "year": ""}, "Choose Year 4, Year 5 or Year 6"),
-            "year 7": ({"student_id": "200002", "year": "Year 7"}, "Choose Year 4, Year 5 or Year 6"),
+            "bad id": ({"student_id": "12ab"}, "exactly 3 digits"),
+            "no name": ({"student_id": "202", "name": " "}, "Enter the student"),
+            "bad email": ({"student_id": "202", "parent_email": "nope"}, "valid email"),
+            "bad 2nd email": ({"student_id": "202", "parent_email_2": "nope"}, "or leave this empty"),
+            "same 2nd email": ({"student_id": "202", "parent_email_2": "mum@x.com"}, "same as the first"),
+            "excel formula": ({"student_id": "202", "name": "=HYPERLINK(1)"}, "start with"),
+            "no year": ({"student_id": "202", "year": ""}, "Choose Year 4, Year 5 or Year 6"),
+            "year 7": ({"student_id": "202", "year": "Year 7"}, "Choose Year 4, Year 5 or Year 6"),
         }
         for label, (over, message) in cases.items():
             with self.subTest(label):
                 res = self.add(**over)
                 self.assertEqual(res.status, 400)
                 self.assertIn(message, res.text.replace("&#39;", "'"))
-        self.assertEqual(list(storage.load_students()), ["200001"])
+        self.assertEqual(list(storage.load_students()), ["201"])
 
     def test_edit_keeps_id_and_clears_second_email(self):
         self.add(parent_email_2="dad@x.com")
-        res = call(app.app, "POST", "/students/200001/edit",
-                   {"student_id": "999999", "name": "Ava Lee", "parent_email": "mum@x.com",
+        res = call(app.app, "POST", "/students/201/edit",
+                   {"student_id": "999", "name": "Ava Lee", "parent_email": "mum@x.com",
                     "parent_email_2": "", "batch": "Sun PM", "opt_out": "yes", "year": "Year 4"})
         self.assertEqual(res.status, 303)
         s = storage.load_students()
-        self.assertEqual(list(s), ["200001"])                              # ID can't change
-        self.assertEqual((s["200001"]["batch"], s["200001"]["opt_out"], s["200001"]["parent_email_2"],
-                          s["200001"]["year"]), ("Sun PM", "yes", "", "Year 4"))
+        self.assertEqual(list(s), ["201"])                              # ID can't change
+        self.assertEqual((s["201"]["batch"], s["201"]["opt_out"], s["201"]["parent_email_2"],
+                          s["201"]["year"]), ("Sun PM", "yes", "", "Year 4"))
 
     def test_remove_keeps_backup_and_is_audited(self):
         self.add()
-        res = call(app.app, "POST", "/students/200001/delete")
-        self.assertEqual((res.status, res.location), (303, "/students?removed=200001"))
+        res = call(app.app, "POST", "/students/201/delete")
+        self.assertEqual((res.status, res.location), (303, "/students?removed=201"))
         self.assertEqual(storage.load_students(), {})
         self.assertTrue(list((settings.DATA_DIR / "student_backups").glob("students-*.csv")))
         self.assertIn('"student-remove"', settings.LOG_FILE.read_text())
-        self.assertEqual(call(app.app, "POST", "/students/200001/delete").status, 404)
+        self.assertEqual(call(app.app, "POST", "/students/201/delete").status, 404)
 
     def test_cross_site_post_is_refused(self):
         self.add()
-        res = call(app.app, "POST", "/students/200001/delete", origin="https://evil.example")
+        res = call(app.app, "POST", "/students/201/delete", origin="https://evil.example")
         self.assertEqual(res.status, 403)
-        self.assertIn("200001", storage.load_students())
+        self.assertIn("201", storage.load_students())
 
     def test_next_link_only_returns_to_this_site(self):
         ok = self.add(next="/review/t/u")
         self.assertEqual(ok.location, "/review/t/u")
-        evil = self.add(student_id="200002", next="//evil.example")
-        self.assertEqual(evil.location, "/students/200002?saved=1")
+        evil = self.add(student_id="202", next="//evil.example")
+        self.assertEqual(evil.location, "/students/202?saved=1")
 
     def test_old_csv_without_second_email_column_still_loads(self):
-        settings.STUDENTS_CSV.write_text("student_id,name,parent_email,batch,opt_out\n200009,Old Row,o@x.com,,\n")
-        self.assertEqual(storage.load_students()["200009"]["parent_email_2"], "")
-        self.add(student_id="200010")                                     # re-save adds the column
+        settings.STUDENTS_CSV.write_text("student_id,name,parent_email,batch,opt_out\n209,Old Row,o@x.com,,\n")
+        self.assertEqual(storage.load_students()["209"]["parent_email_2"], "")
+        self.add(student_id="210")                                     # re-save adds the column
         with open(settings.STUDENTS_CSV, encoding="utf-8-sig") as f:
             self.assertIn("parent_email_2", next(csv.reader(f)))
 
@@ -101,17 +101,17 @@ class StudentRoutesTest(unittest.TestCase):
 class SheetRoutesTest(unittest.TestCase):
     def setUp(self):
         support.reset()
-        support.add_student("200001", "Ava Lee")
+        support.add_student("201", "Ava Lee")
 
     def test_blank_and_personalised_sheets_are_pdfs(self):
-        for url in ("/sheets/blank.pdf", "/students/200001/sheet.pdf"):
+        for url in ("/sheets/blank.pdf", "/students/201/sheet.pdf"):
             with self.subTest(url):
                 res = call(app.app, "GET", url)
                 self.assertEqual(res.status, 200)
                 self.assertEqual(res.headers["content-type"], "application/pdf")
                 self.assertTrue(res.body.startswith(b"%PDF"))
-        self.assertIn("answer-sheet-200001.pdf", call(app.app, "GET", "/students/200001/sheet.pdf").headers["content-disposition"])
-        self.assertEqual(call(app.app, "GET", "/students/999999/sheet.pdf").status, 404)
+        self.assertIn("answer-sheet-201.pdf", call(app.app, "GET", "/students/201/sheet.pdf").headers["content-disposition"])
+        self.assertEqual(call(app.app, "GET", "/students/999/sheet.pdf").status, 404)
 
 
 class UploadTypeTest(unittest.TestCase):
@@ -174,10 +174,10 @@ class ApprovedFlowTest(unittest.TestCase):
         support.reset()
         support.make_key("mock_test_1", "2027-01-10")
         support.make_key("mock_test_2", "2027-01-24")
-        support.add_student("200001", "Ava Lee", "a@x.com", parent_email_2="a2@x.com")
-        support.add_student("200002", "Ben Kim", "b@x.com")
-        support.add_student("200003", "Cy Opt", "c@x.com", opt_out="yes")
-        for uid, sid in (("u1", "200001"), ("u2", "200002"), ("u3", "200003")):
+        support.add_student("201", "Ava Lee", "a@x.com", parent_email_2="a2@x.com")
+        support.add_student("202", "Ben Kim", "b@x.com")
+        support.add_student("203", "Cy Opt", "c@x.com", opt_out="yes")
+        for uid, sid in (("u1", "201"), ("u2", "202"), ("u3", "203")):
             support.make_result("mock_test_1", uid, sid, status="Verified", writing=60)
         self.sent = []
         patches = [mock.patch.object(app.mailer, "send_report", side_effect=self._fake_send),
@@ -187,10 +187,10 @@ class ApprovedFlowTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def _fake_send(self, to, name, title, pdf, next_mock=None, filename=None):
-        self.sent.append({"to": to, "name": name, "title": title, "next": (next_mock or {}).get("date"),
-                          "pdf": pdf.read_bytes()[:4], "bytes": pdf.read_bytes(), "filename": filename,
-                          "path": pdf})
+    def _fake_send(self, to, summary, pdf, parent_name="", report_url="", filename=None):
+        self.sent.append({"to": to, "name": summary["name"], "summary": summary, "parent": parent_name,
+                          "url": report_url, "pdf": pdf.read_bytes()[:4], "bytes": pdf.read_bytes(),
+                          "filename": filename, "path": pdf})
         return ", ".join(to)
 
     def build(self):
@@ -207,12 +207,12 @@ class ApprovedFlowTest(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
     def test_unverified_report_cannot_be_approved(self):
-        support.make_result("mock_test_1", "u5", "200002", status="Uploaded", writing=60)
+        support.make_result("mock_test_1", "u5", "202", status="Uploaded", writing=60)
         self.assertEqual(self.post("/reports/mock_test_1/u5/approve").status, 409)
         self.assertEqual(self.status("u5"), "Uploaded")
 
     def test_approve_is_blocked_until_writing_is_entered(self):
-        support.make_result("mock_test_1", "u1", "200001", status="Verified")      # no writing
+        support.make_result("mock_test_1", "u1", "201", status="Verified")      # no writing
         res = self.post("/reports/mock_test_1/u1/approve")
         self.assertEqual(res.status, 409)
         self.assertIn("Writing", res.text)
@@ -235,10 +235,11 @@ class ApprovedFlowTest(unittest.TestCase):
         self.build()
         pdf = call(app.app, "GET", "/reports/mock_test_1/u1/pdf")
         self.assertEqual((pdf.status, pdf.body[:4]), (200, b"%PDF"))
-        self.assertEqual(pdf.body, (settings.REPORT_DIR / "mock_test_1" / "parent" / "200001.pdf").read_bytes())
+        self.assertEqual(pdf.body, (settings.REPORT_DIR / "mock_test_1" / "parent" / "201.pdf").read_bytes())
         email = call(app.app, "GET", "/reports/mock_test_1/u1/email")
         self.assertIn("Ava", email.text)
-        self.assertIn("Sunday 24 January 2027", email.text)               # next mock from the keys
+        self.assertIn("Dear Parent,", email.text)                         # no parent name on file
+        self.assertIn("DETAILED REPORT", email.text)
 
         self.assertEqual(self.post("/reports/mock_test_1/u1/approve").status, 303)
         r = storage.load_result("mock_test_1", "u1")
@@ -247,7 +248,15 @@ class ApprovedFlowTest(unittest.TestCase):
         self.assertEqual(self.post("/reports/mock_test_1/u1/send").status, 303)
         self.assertEqual(self.status("u1"), "Sent")
         self.assertEqual(self.sent[0]["to"], ["a@x.com", "a2@x.com"])     # both parents
-        self.assertEqual((self.sent[0]["next"], self.sent[0]["pdf"]), ("2027-01-24", b"%PDF"))
+        self.assertEqual(self.sent[0]["pdf"], b"%PDF")
+        self.assertEqual(self.sent[0]["summary"]["total"], round(self.sent[0]["summary"]["total"]))
+        self.assertEqual(len(self.sent[0]["summary"]["sections"]), 4)
+        # the button in the email opens exactly the PDF that was sent, with no login
+        url = self.sent[0]["url"]
+        self.assertTrue(url.startswith(settings.PUBLIC_URL + "/r/"))
+        link = call(app.app, "GET", url[len(settings.PUBLIC_URL):], user="")
+        self.assertEqual((link.status, link.body), (200, self.sent[0]["bytes"]))
+        self.assertEqual(call(app.app, "GET", "/r/" + "x" * 32, user="").status, 404)
         self.assertEqual(self.sent[0]["bytes"], pdf.body)                   # her report, as previewed
         self.assertEqual(self.sent[0]["filename"], "Ava Lee - Mock Test 1 report.pdf")
         kept = settings.DATA_DIR / storage.load_result("mock_test_1", "u1")["sent_pdf"]
@@ -273,17 +282,17 @@ class ApprovedFlowTest(unittest.TestCase):
 
     def test_answer_correction_after_approval_voids_the_checks(self):
         self.post("/reports/mock_test_1/u1/approve")
-        self.post("/review/mock_test_1/u1", {"student_id": "200001"})    # nothing changed
+        self.post("/review/mock_test_1/u1", {"student_id": "201"})    # nothing changed
         self.assertEqual(self.status("u1"), "Approved")
-        self.post("/review/mock_test_1/u1", {"student_id": "200001", "q_RC1": "B"})
+        self.post("/review/mock_test_1/u1", {"student_id": "201", "q_RC1": "B"})
         r = storage.load_result("mock_test_1", "u1")
         self.assertEqual((r["status"], r["overrides"], r["writing"]), ("Uploaded", {"RC1": "B"}, 60))
         self.assertNotIn("approved_at", r)
         self.assertNotIn("verified_at", r)
 
     def test_approve_all_then_email_all_sends_only_approved(self):
-        support.make_result("mock_test_1", "u4", "200002", status="Needs review", flagged=("RC1",))
-        support.make_result("mock_test_1", "u6", "200002", status="Verified")       # no writing
+        support.make_result("mock_test_1", "u4", "202", status="Needs review", flagged=("RC1",))
+        support.make_result("mock_test_1", "u6", "202", status="Verified")       # no writing
         res = self.post("/reports/mock_test_1/approve-all")
         self.assertEqual(res.location, "/reports?test=mock_test_1&approved=3&skipped=1")
         self.assertEqual((self.status("u4"), self.status("u6")), ("Needs review", "Verified"))
@@ -310,7 +319,7 @@ class ApprovedFlowTest(unittest.TestCase):
 
     def test_removed_student_cannot_be_sent(self):
         self.post("/reports/mock_test_1/u2/approve")
-        self.post("/students/200002/delete")
+        self.post("/students/202/delete")
         self.assertEqual(self.post("/reports/mock_test_1/u2/send").status, 400)
 
 
@@ -320,8 +329,8 @@ class ReviewTest(unittest.TestCase):
     def setUp(self):
         support.reset()
         support.make_key("mock_test_1", "2027-01-10")
-        support.add_student("200001", "Ava Lee")
-        r = support.make_result("mock_test_1", "u1", "200001", flagged=("RC2", "QR5"), status="Needs review")
+        support.add_student("201", "Ava Lee")
+        r = support.make_result("mock_test_1", "u1", "201", flagged=("RC2", "QR5"), status="Needs review")
         r["questions"]["RC3"]["answer"] = None                      # read as blank
         r["questions"]["QR5"]["reason"] = "multiple"
         storage.save_result(r)
@@ -388,13 +397,13 @@ class OutputsTest(unittest.TestCase):
     def setUp(self):
         support.reset()
         support.make_key("mock_test_1", "2027-01-10")
-        support.add_student("200001", "Ava Lee")
-        support.add_student("200002", "Ben/../Kim")
-        r = support.make_result("mock_test_1", "u1", "200001", status="Verified", writing=60)
+        support.add_student("201", "Ava Lee")
+        support.add_student("202", "Ben/../Kim")
+        r = support.make_result("mock_test_1", "u1", "201", status="Verified", writing=60)
         r["questions"]["RC4"]["answer"] = "C"
         storage.save_result(r)
-        support.make_result("mock_test_1", "u2", "200002", status="Approved", writing=40)
-        support.make_result("mock_test_1", "u3", "200002", status="Uploaded")
+        support.make_result("mock_test_1", "u2", "202", status="Approved", writing=40)
+        support.make_result("mock_test_1", "u3", "202", status="Uploaded")
 
     def test_correction_sheet_pdf(self):
         res = call(app.app, "GET", "/reports/mock_test_1/u1/corrections.pdf")
@@ -421,13 +430,13 @@ class OutputsTest(unittest.TestCase):
         tutor = call(app.app, "GET", "/reports/mock_test_1/tutor/subskills.csv")
         self.assertEqual(tutor.status, 200)
         self.assertEqual(call(app.app, "GET", "/reports/mock_test_1/tutor/other.csv").status, 404)
-        self.assertEqual(z.read("Ava Lee (200001) - Mock Test 1 report.pdf"),        # her report, as built
-                         (settings.REPORT_DIR / "mock_test_1" / "parent" / "200001.pdf").read_bytes())
+        self.assertEqual(z.read("Ava Lee (201) - Mock Test 1 report.pdf"),        # her report, as built
+                         (settings.REPORT_DIR / "mock_test_1" / "parent" / "201.pdf").read_bytes())
         self.assertTrue(all("/" not in n and ".." not in n for n in names))
-        self.assertIn("Ava Lee (200001) - Mock Test 1 corrections.pdf", names)
+        self.assertIn("Ava Lee (201) - Mock Test 1 corrections.pdf", names)
 
     def test_student_page_shows_charts_and_skills(self):
-        page = call(app.app, "GET", "/students/200001").text
+        page = call(app.app, "GET", "/students/201").text
         self.assertIn('class="chart"', page)
         self.assertIn("Skills, all mocks", page)
         self.assertIn(f"/ {int(settings.max_total())}", page)
@@ -436,7 +445,7 @@ class OutputsTest(unittest.TestCase):
 class StudentImportTest(unittest.TestCase):
     def setUp(self):
         support.reset()
-        support.add_student("200001", "Ava Lee", "mum@x.com")
+        support.add_student("201", "Ava Lee", "mum@x.com")
 
     def upload(self, text: str):
         return call(app.app, "POST", "/students/import",
@@ -445,20 +454,20 @@ class StudentImportTest(unittest.TestCase):
     def test_import_adds_and_updates(self):
         res = self.upload("name,year,parent_email,parent_email_2,student_id,batch,opt_out\n"
                           "New Kid,4,new@x.com,new2@x.com,,Sun PM,no\n"
-                          "Ava Lee,Year 5,mum@x.com,,200001,Sat PM,yes\n")
+                          "Ava Lee,Year 5,mum@x.com,,201,Sat PM,yes\n")
         self.assertEqual(res.status, 200)
         self.assertIn("1 added, 1 updated", res.text)
         s = storage.load_students()
-        self.assertEqual((s["200002"]["name"], s["200002"]["parent_email_2"], s["200002"]["opt_out"],
-                          s["200002"]["year"]), ("New Kid", "new2@x.com", "", "Year 4"))
-        self.assertEqual((s["200001"]["batch"], s["200001"]["opt_out"]), ("Sat PM", "yes"))
+        self.assertEqual((s["202"]["name"], s["202"]["parent_email_2"], s["202"]["opt_out"],
+                          s["202"]["year"]), ("New Kid", "new2@x.com", "", "Year 4"))
+        self.assertEqual((s["201"]["batch"], s["201"]["opt_out"]), ("Sat PM", "yes"))
         self.assertIn('"student-import"', settings.LOG_FILE.read_text())
 
     def test_one_bad_row_imports_nothing(self):
         res = self.upload("name,year,parent_email\nGood One,Y5,g@x.com\nBad One,5,not-an-email\n")
         self.assertEqual(res.status, 400)
         self.assertIn("Row 3", res.text)
-        self.assertEqual(list(storage.load_students()), ["200001"])
+        self.assertEqual(list(storage.load_students()), ["201"])
 
     def test_missing_columns_and_empty_file(self):
         self.assertEqual(self.upload("first,last\nA,B\n").status, 400)
@@ -473,7 +482,7 @@ class StudentImportTest(unittest.TestCase):
 class ServiceModeTest(unittest.TestCase):
     def setUp(self):
         support.reset()
-        support.add_student("200001", "Ava Lee")
+        support.add_student("201", "Ava Lee")
 
     def test_paused_shows_notice_everywhere_but_healthz(self):
         with mock.patch.object(settings, "SERVICE_MODE", "paused"), \
@@ -482,18 +491,18 @@ class ServiceModeTest(unittest.TestCase):
             self.assertEqual(page.status, 503)
             self.assertIn("Service paused", page.text)
             self.assertIn("Tirth on 0400 000 000", page.text)
-            self.assertEqual(call(app.app, "POST", "/students/200001/delete").status, 503)
+            self.assertEqual(call(app.app, "POST", "/students/201/delete").status, 503)
             self.assertEqual(call(app.app, "GET", "/healthz").status, 200)
-        self.assertIn("200001", storage.load_students())
+        self.assertIn("201", storage.load_students())
 
     def test_readonly_allows_viewing_but_not_changes(self):
         with mock.patch.object(settings, "SERVICE_MODE", "readonly"):
-            page = call(app.app, "GET", "/students/200001")
+            page = call(app.app, "GET", "/students/201")
             self.assertEqual(page.status, 200)
             self.assertIn("Account on hold", page.text)
-            self.assertEqual(call(app.app, "GET", "/students/200001/sheet.pdf").status, 200)
-            self.assertEqual(call(app.app, "POST", "/students/200001/delete").status, 423)
-        self.assertIn("200001", storage.load_students())
+            self.assertEqual(call(app.app, "GET", "/students/201/sheet.pdf").status, 200)
+            self.assertEqual(call(app.app, "POST", "/students/201/delete").status, 423)
+        self.assertIn("201", storage.load_students())
 
     def test_each_switch_is_audited(self):
         marker = settings.DATA_DIR / "service_mode.txt"
@@ -569,8 +578,8 @@ class PrintAndGuideTest(unittest.TestCase):
         support.reset()
 
     def test_print_sheet_works_for_every_student(self):
-        names = {"200001": "Ava Lee", "200002": "Zoë O'Brien-Nguyen", "200003": "Muhammad Abdul-Rahman Siddiqui-Khan",
-                 "200004": "李小龙", "200005": "A & B <test>"}
+        names = {"201": "Ava Lee", "202": "Zoë O'Brien-Nguyen", "203": "Muhammad Abdul-Rahman Siddiqui-Khan",
+                 "204": "李小龙", "205": "A & B <test>"}
         for sid, name in names.items():
             support.add_student(sid, name)
         for sid in storage.load_students():

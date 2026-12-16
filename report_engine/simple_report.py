@@ -104,6 +104,39 @@ def areas(a, inp):
     return out
 
 
+WEAK_SECTION = 40       # a section scored under this gets the emphasis (client 16 Dec: Reading 17/100)
+
+
+def weakest_section(a, inp):
+    """The bubbled section that most needs attention, if one clearly does: under WEAK_SECTION, or at least
+    15 below the next lowest. None otherwise."""
+    secs = sorted(((a['scores'][s_], s_) for s_, _ in inp['sections']))
+    (low, sec), (nxt, _) = secs[0], secs[1]
+    return sec if low < WEAK_SECTION or nxt - low >= 15 else None
+
+
+def pick_focus(a, inp, ar):
+    """The top 3 priorities. Normally the areas that cost the most marks. When one section is clearly
+    weakest, two of the three come from it, so a stronger section never takes its place."""
+    judged = [g for g in ar if g['n'] >= MIN_Q and g['lost'] > 0]
+    rank = lambda g: (-g['lost'], g['pct'])
+    weak = weakest_section(a, inp)
+    if not weak:
+        return sorted(judged, key=rank)[:3]
+    first = sorted([g for g in judged if g['section'] == weak], key=rank)[:2]
+    rest = sorted([g for g in judged if g not in first], key=rank)
+    return (first + rest)[:3]
+
+
+def missed(a, g):
+    """(wrong question numbers, unanswered question numbers) for one area."""
+    key = 'topic' if g['section'] == QR else 'skill'
+    rows = [x for x in a['rows'] if x['section'] == g['section'] and x[key] == g['name']]
+    num = lambda x: int(x['question'])
+    return (sorted((num(x) for x in rows if x['res'] == 'wrong')),
+            sorted((num(x) for x in rows if x['res'] == 'blank')))
+
+
 def level(pct, n):
     """(tag text, text colour, background) for a skill or topic; None when there are too few questions."""
     if n < MIN_Q:
@@ -536,6 +569,11 @@ def summary(a, inp, ar):
     band = next((b for b in inp['bands'] if b['band'] == a['band']), {})
     text = (f"{first} scored {a['total']:.0f} out of {a['max_total']}. {first}'s strongest section was "
             f"{best[0]} ({best[1]:.0f}/100), and {worst[0]} ({worst[1]:.0f}/100) is where practice will help most. ")
+    if weakest_section(a, inp):
+        text = (f"{first} scored {a['total']:.0f} out of {a['max_total']}. <b>{worst[0]} ({worst[1]:.0f}/100) needs "
+                f"the most attention</b>: it is well below {first}'s other sections and is where the most marks can "
+                f"be gained, so two of the three priorities in this report come from it. {first}'s strongest "
+                f"section was {best[0]} ({best[1]:.0f}/100). ")
     msg = (band.get('message') or '').replace('{first}', first).replace('page 3', 'this report')
     msg = msg.replace('on the next pages', 'in this report')
     total_q = 35 * len(secs)
@@ -563,16 +601,67 @@ def writing_sentence(a):
     return '<br/>'.join(parts) or 'Marked by the tutor out of 100.'
 
 
+SECTION_VIEW = {'Reading Comprehension': 'by skill', QR: 'by topic', 'Abstract Reasoning': 'by pattern'}
+
+
+def cutoff_table(schools):
+    """The published school cut-offs as a plain list, rounded. Deliberately no comparison with the mock
+    total: the mock is marked out of 400, the official test is scaled (client 16 Dec)."""
+    rows = [[Paragraph(esc(s_['school']), st(11, INK, 14)),
+             Paragraph(f"{round(s_['cutoff'])}", st(11, INK, 14, align=TA_RIGHT))] for s_ in schools]
+    half = (len(rows) + 1) // 2
+    left, right = rows[:half], rows[half:] + [['', '']] * (half - len(rows[half:]))
+    t = Table([l + [''] + r for l, r in zip(left, right)], colWidths=[(W - 20) / 2 - 40, 40, 20, (W - 20) / 2 - 40, 40])
+    t.setStyle(TableStyle([('LINEBELOW', (0, 0), (1, -1), 0.5, HexColor(LINE)), ('LINEBELOW', (3, 0), (4, -1), 0.5, HexColor(LINE)),
+                           ('TOPPADDING', (0, 0), (-1, -1), 4), ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+                           ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
+    return t
+
+
+def section_block(a, inp, sec, ar):
+    """One subject: score, right / wrong / not answered, then every skill (topic, pattern) as a row."""
+    first = esc(a['first'])
+    k = a['counts'][sec]
+    mine = sorted([g for g in ar if g['section'] == sec], key=lambda g: (-g['pct'], -g['n'], g['label']))
+    head = [Paragraph(f"<b>{SECTION_VIEW[sec].replace('by ', '').upper()}</b>", st(8, FAINT, font=B())), Paragraph('', st()),
+            Paragraph('RIGHT', st(8, FAINT, font=B(), align=TA_RIGHT)), Paragraph('', st())]
+    body = []
+    for g in mine:
+        lv = level(g['pct'], g['n'])
+        tag = Pill(*lv, size=7) if lv else Paragraph('too few questions to judge', st(8.5, FAINT, 10.5, align=TA_RIGHT))
+        body.append([Paragraph(esc(g['label']), st(12, INK, 15)),
+                     Bar(g['pct'] / 100, 130, ORANGE if lv and lv[0] == 'NEEDS FOCUS' else NAVY),
+                     Paragraph(f"{g['right']} / {g['n']}", st(12, INK, 15, align=TA_RIGHT)), tag])
+    t = Table([head] + body, colWidths=[175, 140, 58, W - 373], repeatRows=1)
+    t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('ALIGN', (3, 0), (3, -1), 'RIGHT'),
+                           ('LINEBELOW', (0, 0), (-1, 0), 0.8, HexColor(NAVY)),
+                           ('LINEBELOW', (0, 1), (-1, -1), 0.5, HexColor(LINE)),
+                           ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+                           ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
+    lv = section_level(a['scores'][sec])
+    title = Table([[Paragraph(f"<b>{sec}</b> <font color='{FAINT}' size=11>{SECTION_VIEW[sec]}</font>", st(15, NAVY, 19)),
+                    Paragraph(f"<b>{a['scores'][sec]:.0f}</b><font size=10 color='{FAINT}'> /100</font>",
+                              st(20, NAVY, 23, align=TA_RIGHT))]], colWidths=[W - 110, 110])
+    title.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'BOTTOM'), ('LEFTPADDING', (0, 0), (-1, -1), 0),
+                               ('RIGHTPADDING', (0, 0), (-1, -1), 0), ('BOTTOMPADDING', (0, 0), (-1, -1), 2)]))
+    counts = (f"{k['right']} of 35 right · {k['wrong']} wrong · {k['blank']} not answered")
+    intro = [title, Paragraph(counts, st(12, MUTED, 15)), Spacer(1, 8)]
+    if weakest_section(a, inp) == sec:
+        intro += [Paragraph(f"<b>This is {first}'s priority section.</b> Two of the three priorities below come from it.",
+                            st(12, ORANGE_TXT, 16)), Spacer(1, 6)]
+    return [KeepTogether(intro + [t]), Spacer(1, 20)]
+
+
 def story(a, inp):
     first = esc(a['first'])
     ar = areas(a, inp)
     judged = [g for g in ar if g['n'] >= MIN_Q]
-    focus = sorted([g for g in judged if g['lost'] > 0], key=lambda g: (-g['lost'], g['pct']))[:3]
+    focus = pick_focus(a, inp, ar)
     strengths = [g for g in sorted(judged, key=lambda g: (-g['pct'], -g['n'])) if g['pct'] >= STRONG_FROM][:4]
     out = [Header(a, inp), Spacer(1, 16)]
 
-    # overall result
-    out += [Label('Overall result'), Spacer(1, 8)]
+    # ---- 1. overview
+    out += [Label('Overview'), Spacer(1, 8)]
     left = [Paragraph('TOTAL', st(8.5, FAINT, font=B())),
             Paragraph(f"<font size=24><b>{a['total']:.0f}</b></font><font size=11 color='{MUTED}'> / {a['max_total']}</font>",
                       st(11, NAVY, 28)), Spacer(1, 4),
@@ -583,56 +672,21 @@ def story(a, inp):
                            ('TOPPADDING', (0, 0), (-1, -1), 12), ('BOTTOMPADDING', (0, 0), (-1, -1), 12),
                            ('ROUNDEDCORNERS', [6, 6, 6, 6])]))
     out += [t, Spacer(1, 12), score_tiles(a, inp, W), Spacer(1, 18)]
-
-    # where this sits: the school cut-offs
-    if a.get('show_cutoffs') and inp.get('cutoffs'):
-        legend = cut.legend_rows(inp['cutoffs'])
-        rows = [[Paragraph(f"<b>{lab}</b>", st(10.5, INK, 13)), Paragraph(esc(sch), st(10.5, MUTED, 13))]
-                for lab, sch in legend]
-        lt = Table(rows, colWidths=[54, W - 54])
-        lt.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('TOPPADDING', (0, 0), (-1, -1), 1.5),
-                                ('BOTTOMPADDING', (0, 0), (-1, -1), 1.5), ('LEFTPADDING', (0, 0), (-1, -1), 0)]))
-        out += [KeepTogether([Label('Where this sits'), Spacer(1, 6),
-                              CutoffChart(a, inp['cutoffs']), Spacer(1, 2), lt, Spacer(1, 8),
-                              Paragraph(cut.sentence(a, inp.get('schools') or [], esc), st(12, INK, 16)), Spacer(1, 4),
-                              Paragraph(cut.CAVEAT, st(9.5, FAINT, 12.5))]), Spacer(1, 12)]
-
-    # every answer, question by question
     out += [KeepTogether([Label('Question by question'), Spacer(1, 4),
-                          Paragraph("Green = right, red = wrong, white = left blank.", st(12, MUTED, 15)), Spacer(1, 6),
+                          Paragraph("Green = right, red = wrong, white = not answered.", st(12, MUTED, 15)), Spacer(1, 6),
                           AnswerCircles(a, inp['sections'])]), Spacer(1, 18)]
+    if a.get('show_cutoffs') and inp.get('schools'):
+        out += [KeepTogether([Label('Published school cut-offs'), Spacer(1, 6), cutoff_table(inp['schools'])]),
+                Spacer(1, 20)]
 
-    # skills and topics
-    out += [Label('Skills and topics'), KeepNext(6),
-            KeepNextPara(f"How many questions {first} got right in each area. Quantitative Reasoning is shown by topic. "
-                      f"An area with fewer than {MIN_Q} questions gets no tag yet.", st(12, MUTED, 16)), Spacer(1, 8)]
+    # ---- 2-4. Reading by skill, Quantitative by topic, Abstract by pattern
     for sec, _ in inp['sections']:
-        mine = sorted([g for g in ar if g['section'] == sec], key=lambda g: (-g['pct'], -g['n'], g['label']))
-        few = []
-        head = [Paragraph(f"<b>{sec}</b>", st(12, NAVY, 15)), Paragraph('', st()),
-                Paragraph('RIGHT', st(8, FAINT, font=B(), align=TA_RIGHT)), Paragraph('', st())]
-        body = []
-        for g in mine:
-            lv = level(g['pct'], g['n'])
-            body.append([Paragraph(esc(g['label']), st(12, INK, 15)), Bar(g['pct'] / 100, 140, NAVY if lv is None or lv[0] != 'NEEDS FOCUS' else ORANGE),
-                         Paragraph(f"{g['right']} / {g['n']}", st(12, INK, 15, align=TA_RIGHT)),
-                         Pill(*lv, size=7) if lv else ''])
-        if few:
-            body.append([Paragraph(f"<font color='{MUTED}'>Also asked, too few questions to judge yet: "
-                                   + ', '.join(f"{esc(g['label'])} {g['right']}/{g['n']}" for g in few) + '</font>',
-                                   st(8.5, MUTED, 12)), '', '', ''])
-        t = Table([head] + body, colWidths=[180, 150, 60, W - 390], repeatRows=1)
-        t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('ALIGN', (3, 0), (3, -1), 'RIGHT'),
-                               ('LINEBELOW', (0, 0), (-1, 0), 0.8, HexColor(NAVY)),
-                               ('LINEBELOW', (0, 1), (-1, -1), 0.5, HexColor(LINE)),
-                               ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
-                               ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-                               *([('SPAN', (0, -1), (-1, -1))] if few else [])]))
-        out += [t, Spacer(1, 14)]
+        out += section_block(a, inp, sec, ar)
 
+    # ---- 5. Writing rubric
     out += writing_section(a, inp)
 
-    # easy / medium / hard
+    # ---- 6. easy / medium / hard
     diff_rows = [[Paragraph('', st()), *[Paragraph(x, st(8.5, FAINT, font=B(), align=TA_RIGHT)) for x in ('EASY', 'MEDIUM', 'HARD')]]]
     for sec, _ in inp['sections']:
         cells = []
@@ -647,44 +701,43 @@ def story(a, inp):
                            ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
     out += [KeepTogether([Label('Easy, medium and hard questions'), Spacer(1, 6), t]), Spacer(1, 20)]
 
-    # strengths and focus areas
-    def card(title, items, fg, bg, dot):
-        flow = [Paragraph(title, st(9, fg, font=B())), Spacer(1, 6)]
-        for it in items:
-            flow.append(Paragraph(f"<font color='{dot}'>●</font>&nbsp;&nbsp;{it}", st(12, INK, 16, after=5)))
-        return flow
-    s_items = [f"{esc(g['label'])} <font color='{MUTED}'>({SHORT[g['section']]}, {g['right']}/{g['n']})</font>"
-               for g in strengths] or [f"Keep going: no area reached {STRONG_FROM}% yet."]
-    f_items = [f"{esc(g['label'])} <font color='{MUTED}'>({SHORT[g['section']]}, {g['right']}/{g['n']})</font>" for g in focus]
-    t = Table([[card('STRENGTHS', s_items, GREEN, GREEN_SOFT, '#2E9E5B'),
-                card('FOCUS AREAS', f_items or ['None this time.'], ORANGE_TXT, ORANGE_SOFT, ORANGE)]],
-              colWidths=[(W - 10) / 2, (W - 10) / 2])
-    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (0, 0), HexColor(GREEN_SOFT)), ('BACKGROUND', (1, 0), (1, 0), HexColor(ORANGE_SOFT)),
-                           ('VALIGN', (0, 0), (-1, -1), 'TOP'), ('LEFTPADDING', (0, 0), (-1, -1), 14),
-                           ('RIGHTPADDING', (0, 0), (-1, -1), 14), ('TOPPADDING', (0, 0), (-1, -1), 12),
-                           ('BOTTOMPADDING', (0, 0), (-1, -1), 8), ('ROUNDEDCORNERS', [6, 6, 6, 6])]))
-    out += [KeepTogether([Label('Strengths and focus areas'), Spacer(1, 8), t]), Spacer(1, 20)]
-
-    # what to work on
+    # ---- 7. strengths and the 3 priorities
+    s_items = [f"<font color='#2E9E5B'>●</font>&nbsp;&nbsp;{esc(g['label'])} <font color='{MUTED}'>"
+               f"({SHORT[g['section']]}, {g['right']}/{g['n']})</font>" for g in strengths] \
+        or [f"Keep going: no area reached {STRONG_FROM}% yet."]
+    st_box = Table([[[Paragraph('STRENGTHS', st(9, GREEN, font=B())), Spacer(1, 6),
+                      Paragraph('&nbsp;&nbsp;&nbsp;&nbsp;'.join(s_items), st(12, INK, 17))]]], colWidths=[W])
+    st_box.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), HexColor(GREEN_SOFT)), ('LEFTPADDING', (0, 0), (-1, -1), 14),
+                                ('RIGHTPADDING', (0, 0), (-1, -1), 14), ('TOPPADDING', (0, 0), (-1, -1), 11),
+                                ('BOTTOMPADDING', (0, 0), (-1, -1), 11), ('ROUNDEDCORNERS', [6, 6, 6, 6])]))
+    block = [Label(f"Strengths and {a['first']}'s 3 priorities"), Spacer(1, 8), st_box, Spacer(1, 10)]
     if focus:
         items = []
         for n, g in enumerate(focus, 1):
-            txt = []
+            wrong, blank = missed(a, g)
+            txt = [f"<font color='{MUTED}'>{SHORT[g['section']]} · {g['right']} of {g['n']} right</font>"]
             if g['description']:
                 txt.append(f"<font color='{MUTED}'>{esc(g['description'])}</font>")
             if g['tip']:
                 txt.append(f"<b>How to practise:</b> {esc(g['tip'])}")
-            txt.append(f"<font color='{MUTED}'>Questions to go over: {SHORT[g['section']]} "
-                       + ', '.join(f'Q{q}' for q in g['lost_q']) + '</font>')
+            qs = []
+            if wrong:
+                qs.append("<b>Wrong:</b> " + ', '.join(f'Q{q}' for q in wrong))
+            if blank:
+                qs.append("<b>Not answered:</b> " + ', '.join(f'Q{q}' for q in blank))
+            if qs:
+                txt.append(f"Questions to go over ({SHORT[g['section']]}): " + ' · '.join(qs))
             items.append([Number(n), [Paragraph(f"<b>{esc(g['label']).upper()}</b>", st(12, NAVY, 15)), Spacer(1, 3),
                                       Paragraph('<br/>'.join(txt), st(12, INK, 16.5))]])
         t = Table(items, colWidths=[28, W - 28])
         t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('LINEBELOW', (0, 0), (-1, -1), 0.5, HexColor(LINE)),
                                ('TOPPADDING', (0, 0), (-1, -1), 9), ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
                                ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
-        out += [CondPageBreak(160), Label(f"What {a['first']} should work on"), Spacer(1, 2), t, Spacer(1, 20)]
+        out += [CondPageBreak(260), *block, t, Spacer(1, 20)]
+    else:
+        out += [KeepTogether(block), Spacer(1, 10)]
 
-    # this week's plan
+    # ---- 8. weekly plan: one task per priority, same order
     tasks = plan(a, inp, focus)
     if tasks:
         items = [[Number(n, filled=True), Paragraph(f"<b>{esc(t_)}.</b> {esc(body)}", st(12, INK, 16.5))]
@@ -693,29 +746,21 @@ def story(a, inp):
         t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('TOPPADDING', (0, 0), (-1, -1), 5),
                                ('BOTTOMPADDING', (0, 0), (-1, -1), 6), ('LEFTPADDING', (0, 0), (-1, -1), 0),
                                ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
-        out += [KeepTogether([Label(f"{a['first']}'s plan for this week"), Spacer(1, 6), t]), Spacer(1, 20)]
+        out += [KeepTogether([Label(f"{a['first']}'s weekly plan"), Spacer(1, 6), t]), Spacer(1, 20)]
+
+    # ---- 9. short STT closing
     out += about(a, inp)
     return out
 
 
 def about(a, inp):
-    """From Strive to Thrive: the free booklet, a few lines about the centre and how to reach us."""
+    """Short STT closing: why Strive to Thrive, an offer to talk, the signature. (No booklet: client 16 Dec.)"""
     centre = inp['centre']
-    first = esc(a['first'])
     name = centre.get('centre_name', 'Strive to Thrive')
-    url = centre.get('booklet_url', '')
-    text = (centre.get('booklet_text') or '').replace('{first}', first)
-    btn = LinkButton('Open the free booklet  →', url, 210)
-    booklet = Table([[[Paragraph('FREE FOR YOU', st(9, '#F7B979', font=B())), Spacer(1, 3),
-                       Paragraph(f"<b>{esc(centre.get('booklet_title', 'Tips booklet'))}</b>", st(14, '#FFFFFF', 18)),
-                       Spacer(1, 4), Paragraph(text, st(12, '#DDE1EF', 16.5)), Spacer(1, 10), btn]]], colWidths=[W])
-    booklet.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), HexColor(NAVY)), ('ROUNDEDCORNERS', [6, 6, 6, 6]),
-                                 ('LEFTPADDING', (0, 0), (-1, -1), 18), ('RIGHTPADDING', (0, 0), (-1, -1), 18),
-                                 ('TOPPADDING', (0, 0), (-1, -1), 16), ('BOTTOMPADDING', (0, 0), (-1, -1), 16)]))
-    out = [CondPageBreak(300), booklet, Spacer(1, 10)]
+    out = [CondPageBreak(230)]
     inner = []
     if centre.get('why_text'):
-        inner += [Paragraph(f"<b>Why {esc(name)}</b>", st(13, NAVY, 17)), Spacer(1, 3),
+        inner += [Paragraph(f"<b>Why {esc(centre.get('why_title') or name)}</b>", st(13, NAVY, 17)), Spacer(1, 3),
                   Paragraph(esc(centre['why_text']), st(12, INK, 16.5)), Spacer(1, 8)]
     if centre.get('call_title'):
         phone = esc(centre.get('phone', ''))
@@ -798,9 +843,32 @@ def prepare(student_id, mock, responses_path, inp=None, show_cutoffs=None, **kw)
     a['show_cutoffs'] = SHOW_CUTOFFS if show_cutoffs is None else bool(show_cutoffs)
     ar = areas(a, inp)
     judged = [g for g in ar if g['n'] >= MIN_Q]
-    focus = sorted([g for g in judged if g['lost'] > 0], key=lambda g: (-g['lost'], g['pct']))[:3]
+    focus = pick_focus(a, inp, ar)
     strengths = [g for g in sorted(judged, key=lambda g: (-g['pct'], -g['n'])) if g['pct'] >= STRONG_FROM][:4]
     return a, inp, ar, focus, strengths
+
+
+def email_summary(student_id, mock, inp):
+    """What the results email shows: scores, one strength, the focus (from the same priorities as the report)."""
+    a, inp, ar, focus, _ = prepare(student_id, mock, None, inp)
+    first = a['first']
+    secs = sorted(((a['scores'][s_], s_) for s_, _ in inp['sections']), reverse=True)
+    best = [secs[0][1]] + ([secs[1][1]] if secs[0][0] - secs[1][0] <= 10 and secs[1][0] >= 50 else [])
+    weak = weakest_section(a, inp) or secs[-1][1]
+    if len(best) == 2:
+        a1, a2 = best
+        both = (f"{a1.split()[0]} and {a2}" if a1.split()[-1] == a2.split()[-1] else f"{a1} and {a2}")
+        strength = f"{first} demonstrated stronger performance in {both}."
+    else:
+        strength = f"{first}'s strongest section was {best[0]} ({a['scores'][best[0]]:.0f}/100)."
+    areas_ = [g['label'][0].lower() + g['label'][1:] for g in focus if g['section'] == weak][:2]
+    focus_text = f"{weak} would benefit from targeted attention"
+    focus_text += (", particularly " + " and ".join(areas_) + "." if areas_ else ".")
+    rows = [(s_, a['scores'][s_]) for s_, _ in inp['sections']] + [('Writing', a['scores']['Writing'])]
+    return {'name': a['name'], 'first': first, 'year': a['year'], 'mock': inp['mock'],
+            'date': inp['mock_info']['date'], 'total': round(a['total']), 'max_total': a['max_total'],
+            'sections': [(n, round(v)) for n, v in rows], 'strength': strength, 'focus': focus_text,
+            'band': a['band']}
 
 
 def build_report(student_id, mock, responses_path, inp=None, path=None, show_cutoffs=None, **kw):

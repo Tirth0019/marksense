@@ -61,7 +61,7 @@ Checked 2026-12-09: Reading (10 papers), QR (Papers 1–9) and AR (Paper 1) impo
 - [ ] Sample for sign-off: `python tools/sample_report.py` runs her 6 sample students through the real
       pipeline (exporter → her engine) and writes their reports + correction sheets to `samples/`
       (not in git: they contain real answers). It also checks the exporter reproduces her sample CSV exactly.
-- [ ] `students.csv`: 6-digit unique IDs, valid parent emails, **Year** = "Year 4" or "Year 5" (required:
+- [ ] `students.csv`: 3-digit unique IDs (101-899), valid parent emails, **Year** = "Year 4" or "Year 5" (required:
       printed on the report). Import CSVs need a `year` column (4, 5, Y5 or Year 5).
 - [x] Bands confirmed. `settings.BANDS` and `report_engine/config/score_bands.csv` must agree (a test checks).
 

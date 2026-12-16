@@ -145,16 +145,16 @@ class ExporterTest(unittest.TestCase):
     def setUp(self):
         support.reset()
         support.make_key("mock_test_1", "2026-12-20", title="Mock 1")
-        support.add_student("200001", "Ava Lee", year="Year 5")
-        support.add_student("200002", "Ben Kim", year="Year 4")
-        support.add_student("200003", "Cy Ng")
-        r = support.make_result("mock_test_1", "u1", "200001", status="Approved", writing=71.5)
+        support.add_student("201", "Ava Lee", year="Year 5")
+        support.add_student("202", "Ben Kim", year="Year 4")
+        support.add_student("203", "Cy Ng")
+        r = support.make_result("mock_test_1", "u1", "201", status="Approved", writing=71.5)
         r["questions"]["RC2"]["answer"] = None           # left blank
         r["overrides"]["QR3"] = "C"                      # tutor's correction wins
         storage.save_result(r)
-        support.make_result("mock_test_1", "u2", "200002", answer="B", status="Verified", writing=40)
-        support.make_result("mock_test_1", "u3", "200003", status="Sent", writing=55)
-        support.make_result("mock_test_1", "u9", "200003", status="Retake photo")   # discarded: ignored
+        support.make_result("mock_test_1", "u2", "202", answer="B", status="Verified", writing=40)
+        support.make_result("mock_test_1", "u3", "203", status="Sent", writing=55)
+        support.make_result("mock_test_1", "u9", "203", status="Retake photo")   # discarded: ignored
 
     def test_rows_follow_her_template_exactly(self):
         rows = parent_reports.export_rows("mock_test_1")
@@ -166,20 +166,20 @@ class ExporterTest(unittest.TestCase):
         rows = [r for r in rows if r["section"] not in extra]
         self.assertEqual(len(rows), 3 * (3 * 35 + 1))
         self.assertEqual(len(card), 3 * len(marking.writing_rubric()))       # no comments entered
-        ava_card = {r["question"]: r["response"] for r in card if r["student_id"] == "200001"}
+        ava_card = {r["question"]: r["response"] for r in card if r["student_id"] == "201"}
         self.assertEqual(sum(float(v) for v in ava_card.values()), 71.5)
-        ava = [r for r in rows if r["student_id"] == "200001"]
-        self.assertEqual(ava[0], {"mock": "Mock 1", "student_id": "200001", "student_name": "Ava Lee",
+        ava = [r for r in rows if r["student_id"] == "201"]
+        self.assertEqual(ava[0], {"mock": "Mock 1", "student_id": "201", "student_name": "Ava Lee",
                                   "year_level": "Year 5", "section": "Reading Comprehension",
                                   "question_id": "RD-P1-Q01", "question": "1", "response": "A"})
         by_id = {r["question_id"]: r for r in ava}
         self.assertEqual(by_id["RD-P1-Q02"]["response"], "")           # blank stays blank
         self.assertEqual(by_id["QR-P1-Q03"]["response"], "C")
         self.assertEqual(by_id["AR-P1-Q35"]["section"], "Abstract Reasoning")
-        self.assertEqual(ava[-1], {"mock": "Mock 1", "student_id": "200001", "student_name": "Ava Lee",
+        self.assertEqual(ava[-1], {"mock": "Mock 1", "student_id": "201", "student_name": "Ava Lee",
                                    "year_level": "Year 5", "section": "Writing", "question_id": "WR-P1",
                                    "question": "", "response": "71.5"})
-        self.assertEqual({r["year_level"] for r in rows if r["student_id"] == "200002"}, {"Year 4"})
+        self.assertEqual({r["year_level"] for r in rows if r["student_id"] == "202"}, {"Year 4"})
 
     def test_csv_download_parses_back(self):
         res = call(app.app, "GET", "/reports/mock_test_1/responses.csv")
@@ -189,12 +189,12 @@ class ExporterTest(unittest.TestCase):
 
     def test_not_exported_until_every_sheet_is_ready(self):
         cases = {
-            "unchecked sheet": (lambda: support.make_result("mock_test_1", "u4", "200004", status="Uploaded"),
+            "unchecked sheet": (lambda: support.make_result("mock_test_1", "u4", "204", status="Uploaded"),
                                 "1 sheet(s) still to check"),
-            "no writing": (lambda: support.make_result("mock_test_1", "u2", "200002", status="Verified"),
+            "no writing": (lambda: support.make_result("mock_test_1", "u2", "202", status="Verified"),
                            "Writing mark missing for Ben Kim"),
-            "no year": (lambda: support.add_student("200003", "Cy Ng", year=""), "Year (4, 5, 6) not set for Cy Ng"),
-            "two sheets": (lambda: support.make_result("mock_test_1", "u5", "200002", status="Verified", writing=1),
+            "no year": (lambda: support.add_student("203", "Cy Ng", year=""), "Year (4, 5, 6) not set for Cy Ng"),
+            "two sheets": (lambda: support.make_result("mock_test_1", "u5", "202", status="Verified", writing=1),
                            "More than one sheet for Ben Kim"),
         }
         for label, (change, message) in cases.items():
@@ -213,23 +213,23 @@ class BuildTest(unittest.TestCase):
     def setUp(self):
         support.reset()
         support.make_key("mock_test_1", "2026-12-20", title="Mock 1")
-        for i, (sid, name) in enumerate((("200001", "Ava Lee"), ("200002", "Ben Kim"), ("200003", "Cy Ng"))):
+        for i, (sid, name) in enumerate((("201", "Ava Lee"), ("202", "Ben Kim"), ("203", "Cy Ng"))):
             support.add_student(sid, name)
             support.make_result("mock_test_1", f"u{i}", sid, answer="AB"[i % 2], status="Verified", writing=50 + i)
 
     def test_builds_once_for_everyone_and_reports_go_stale_on_any_change(self):
         self.assertEqual(parent_reports.status("mock_test_1")["state"], "stale")
         m = parent_reports.build("mock_test_1")
-        self.assertEqual((m["class_size"], sorted(m["students"])), (3, ["200001", "200002", "200003"]))
+        self.assertEqual((m["class_size"], sorted(m["students"])), (3, ["201", "202", "203"]))
         out = settings.REPORT_DIR / "mock_test_1" / "parent"
-        self.assertEqual(sorted(p.name for p in out.glob("*.pdf")), ["200001.pdf", "200002.pdf", "200003.pdf"])
+        self.assertEqual(sorted(p.name for p in out.glob("*.pdf")), ["201.pdf", "202.pdf", "203.pdf"])
         self.assertEqual(parent_reports.status("mock_test_1")["state"], "ready")
         r = storage.load_result("mock_test_1", "u2")
         support.set_writing(r, 80)                         # Cy's mark changes every class average
         storage.save_result(r)
         self.assertEqual(parent_reports.status("mock_test_1")["state"], "stale")
         with self.assertRaises(parent_reports.Unavailable):
-            parent_reports.current_pdf("mock_test_1", "200001")
+            parent_reports.current_pdf("mock_test_1", "201")
 
     def test_reports_page_shows_build_state_and_starts_a_due_build(self):
         page = call(app.app, "GET", "/reports?test=mock_test_1").text
@@ -272,10 +272,10 @@ class WritingRequiredTest(unittest.TestCase):
     def setUp(self):
         support.reset()
         support.make_key("mock_test_1", "2026-12-20", title="Mock 1")
-        support.add_student("200001", "Ava Lee")
-        support.add_student("200002", "Ben Kim")
-        support.make_result("mock_test_1", "u1", "200001", status="Verified", writing=60)
-        support.make_result("mock_test_1", "u2", "200002", status="Verified")        # no Writing
+        support.add_student("201", "Ava Lee")
+        support.add_student("202", "Ben Kim")
+        support.make_result("mock_test_1", "u1", "201", status="Verified", writing=60)
+        support.make_result("mock_test_1", "u2", "202", status="Verified")        # no Writing
 
     def test_engine_refuses_a_missing_writing_mark(self):
         with open(TEMPLATE, newline="", encoding="utf-8") as f:
@@ -306,19 +306,23 @@ class CutoffsHiddenTest(unittest.TestCase):
     def setUp(self):
         support.reset()
         support.make_key("mock_test_1", "2026-12-20", title="Mock 1")
-        for i, sid in enumerate(("200001", "200002", "200003")):
+        for i, sid in enumerate(("201", "202", "203")):
             support.add_student(sid, f"Kid {i}")
             support.make_result("mock_test_1", f"u{i}", sid, status="Verified", writing=60)
 
-    def test_cutoff_chart_shown_and_can_be_switched_off(self):
-        with mock.patch.object(eng._cutoffs, "draw", wraps=eng._cutoffs.draw) as chart:
+    def test_cutoff_list_shown_and_can_be_switched_off(self):
+        """Client 16 Dec: the published cut-offs as a plain rounded list, never the mock total against them."""
+        from report_engine import simple_report
+        with mock.patch.object(simple_report, "cutoff_table", wraps=simple_report.cutoff_table) as table, \
+                mock.patch.object(eng._cutoffs, "draw") as chart:
             with mock.patch.object(settings, "SHOW_CUTOFFS", True):
                 parent_reports.build("mock_test_1")
-            self.assertEqual(chart.call_count, 3)
+            self.assertEqual(table.call_count, 3)
             with mock.patch.object(settings, "SHOW_CUTOFFS", False):
                 self.assertEqual(parent_reports.status("mock_test_1")["state"], "stale")   # switch = rebuild
                 parent_reports.build("mock_test_1")
-            self.assertEqual(chart.call_count, 3)
+            self.assertEqual(table.call_count, 3)
+            chart.assert_not_called()                     # no chart with the student's total on it
 
     def test_where_the_score_sits(self):
         from report_engine import cutoffs
@@ -343,37 +347,37 @@ class EndToEndTest(unittest.TestCase):
     def setUp(self):
         support.reset()
         support.make_key("mock_test_1", "2026-12-20", title="Mock 1")
-        support.add_student("204517", "Ava Lee", year="Year 4")
-        support.add_student("200002", "Ben Kim")
-        support.add_student("200003", "Cy Ng")
-        support.make_result("mock_test_1", "u2", "200002", answer="B", status="Verified", writing=40)
-        support.make_result("mock_test_1", "u3", "200003", status="Approved", writing=75)
+        support.add_student("245", "Ava Lee", year="Year 4")
+        support.add_student("202", "Ben Kim")
+        support.add_student("203", "Cy Ng")
+        support.make_result("mock_test_1", "u2", "202", answer="B", status="Verified", writing=40)
+        support.make_result("mock_test_1", "u3", "203", status="Approved", writing=75)
 
     def test_uploaded_sheet_to_report(self):
         answers = random_answers(7)
         for q in ("RC5", "QR30", "AR35"):
             answers.pop(q)                                  # left blank on the sheet
-        photo = save(draw_sheet("204517", answers), support.TMP / "e2e.jpg").read_bytes()
+        photo = save(draw_sheet("245", answers), support.TMP / "e2e.jpg").read_bytes()
         res = call(app.app, "POST", "/scan", {"test_id": "mock_test_1"},
                    files={"photos": ("sheet.jpg", photo, "image/jpeg")})
         self.assertEqual(res.status, 303)
-        r = next(r for r in storage.list_results("mock_test_1") if r.get("student_id") == "204517")
+        r = next(r for r in storage.list_results("mock_test_1") if r.get("student_id") == "245")
         self.assertEqual(r["status"], "Uploaded")
         res = call(app.app, "POST", f"/review/mock_test_1/{r['upload_id']}",
-                   {"student_id": "204517", **support.writing_form(62.5), "action": "verify"})
+                   {"student_id": "245", **support.writing_form(62.5), "action": "verify"})
         self.assertEqual(res.status, 303)
         r = storage.load_result("mock_test_1", r["upload_id"])
         self.assertEqual((r["status"], r["writing"]), ("Verified", 62.5))
 
         rows = parent_reports.export_rows("mock_test_1")
-        mine = {x["question_id"]: x["response"] for x in rows if x["student_id"] == "204517"}
+        mine = {x["question_id"]: x["response"] for x in rows if x["student_id"] == "245"}
         self.assertEqual(mine["RD-P1-Q05"], "")
         self.assertEqual(mine["QR-P1-Q01"], answers["QR1"])
         self.assertEqual(mine["WR-P1"], "62.5")
 
         parent_reports.build("mock_test_1")
         inp = eng.load_inputs("Mock 1", rows, str(settings.ENGINE_BANKS_DIR), str(settings.ENGINE_CONFIG_DIR))
-        a = eng.analyse("204517", inp)
+        a = eng.analyse("245", inp)
         sc = marking.score(r, storage.load_key("mock_test_1"))
         for sec in settings.SECTIONS:
             right = sum(q["res"] == "right" for q in a["rows"] if q["section"] == sec["label"])

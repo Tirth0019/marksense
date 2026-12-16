@@ -6,10 +6,12 @@ On the server: systemd runs it on 127.0.0.1:8000 behind Caddy (HTTPS).
 Logins are handled here (auth.py, /login): every page except /login, /static and
 /healthz needs a signed-in user. Add logins with tools/set_password.py.
 """
+import base64
 import csv
 import io
 import json
 import re
+import secrets
 import logging
 import shutil
 import threading
@@ -72,6 +74,7 @@ async def service_mode(request: Request, call_next):
 
 
 PUBLIC_PATHS = ("/login", "/healthz")
+PUBLIC_PREFIXES = ("/static/", "/r/")    # /r/<token>: a parent's private report link from the results email
 
 
 @app.middleware("http")
@@ -79,7 +82,7 @@ async def require_login(request: Request, call_next):
     """Every page needs a signed-in user, except the login page, static files and /healthz."""
     path = request.url.path
     request.state.user = auth.session_user(request.cookies.get(auth.COOKIE))
-    if request.state.user or path in PUBLIC_PATHS or path.startswith("/static/"):
+    if request.state.user or path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES):
         return await call_next(request)
     if request.method == "GET":
         nxt = path + (f"?{request.url.query}" if request.url.query else "")
@@ -504,12 +507,12 @@ def _clean_student(form, students: dict, student_id: str | None) -> tuple[dict, 
 
     s = {"student_id": student_id or text("student_id", 40), "name": text("name", 80),
          "parent_email": text("parent_email", 120).lower(), "batch": text("batch", 40),
-         "parent_email_2": text("parent_email_2", 120).lower(),
+         "parent_email_2": text("parent_email_2", 120).lower(), "parent_name": text("parent_name", 60),
          "opt_out": "yes" if form.get("opt_out") else "", "year": _year(form.get("year"))}
     errors = {}
     if not student_id:
-        if not re.fullmatch(r"\d{6}", s["student_id"]):
-            errors["student_id"] = "Use exactly 6 digits: the number the student bubbles on the sheet."
+        if not re.fullmatch(rf"\d{{{settings.ID_DIGITS}}}", s["student_id"]):
+            errors["student_id"] = f"Use exactly {settings.ID_DIGITS} digits: the number the student bubbles on the sheet."
         elif s["student_id"] in students:
             errors["student_id"] = f"{s['student_id']} already belongs to {students[s['student_id']]['name']}."
     if not s["name"]:
@@ -542,7 +545,7 @@ def _batches(students: dict) -> list[str]:
 @app.get("/students/new", response_class=HTMLResponse)
 def student_new(request: Request, id: str | None = None, next: str | None = None):
     students = storage.load_students()
-    sid = id if id and re.fullmatch(r"\d{6}", id) and id not in students else storage.next_student_id(students)
+    sid = id if id and re.fullmatch(rf"\d{{{settings.ID_DIGITS}}}", id) and id not in students else storage.next_student_id(students)
     return render(request, "student_form.html", s={"student_id": sid}, errors={}, creating=True,
                   batches=_batches(students), next=_safe_next(next))
 
@@ -604,7 +607,7 @@ def student_delete(request: Request, student_id: str):
     return back(f"/students?removed={student_id}")
 
 
-IMPORT_COLUMNS = ["student_id", "name", "year", "parent_email", "parent_email_2", "batch", "opt_out"]
+IMPORT_COLUMNS = ["student_id", "name", "year", "parent_name", "parent_email", "parent_email_2", "batch", "opt_out"]
 
 
 @app.get("/students/import", response_class=HTMLResponse)
@@ -821,8 +824,28 @@ def report_email_preview(test_id: str, upload_id: str):
     r = storage.load_result(test_id, upload_id)
     s = storage.load_students().get(r.get("student_id"), {})
     key = storage.load_key(test_id)
-    return HTMLResponse(mailer.html_body(s.get("name", r.get("student_id") or ""), key["title"],
-                                         storage.next_mock(test_id), static_url("logo.jpg")))
+    summary = parent_reports.email_summary(test_id, r.get("student_id") or "")
+    if not summary:
+        raise HTTPException(409, "The report for this sheet isn't built yet.")
+    ring = "data:image/png;base64," + base64.b64encode(mailer.ring_png(summary["total"], summary["max_total"])).decode()
+    return HTMLResponse(mailer.html_body(summary, s.get("parent_name", ""), "#preview-link", static_url("logo.jpg"), ring))
+
+
+@app.get("/r/{token}")
+def parent_report_link(token: str):
+    """The 'View the detailed report' button in a results email: the exact PDF that was emailed.
+    No login (parents have none); the token is 32 random characters and only ever sent to that parent."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,64}", token):
+        raise HTTPException(404)
+    for r in storage.list_results():
+        if token in (r.get("report_tokens") or []) and r.get("sent_pdf"):
+            pdf = settings.DATA_DIR / r["sent_pdf"]
+            if pdf.exists():
+                name = r.get("sent_filename") or "report.pdf"
+                return FileResponse(pdf, media_type="application/pdf", filename=name,
+                                    content_disposition_type="inline",
+                                    headers={"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex"})
+    raise HTTPException(404, "This link has expired or is not valid. Please reply to the results email.")
 
 
 @app.get("/reports/{test_id}/{upload_id}/corrections.pdf")
@@ -938,11 +961,17 @@ def _send(r: dict, students: dict, request: Request | None) -> None:
         f"{r['student_id']}-{time.strftime('%Y%m%d-%H%M%S')}.pdf"
     sent_copy.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(pdf, sent_copy)
-    r["sent_to"] = mailer.send_report(storage.parent_emails(s), s["name"], key["title"], sent_copy,
-                                      storage.next_mock(r["test_id"]),
+    summary = parent_reports.email_summary(r["test_id"], r["student_id"])
+    if not summary:
+        raise HTTPException(409, "The report for this sheet isn't built yet.")
+    token = secrets.token_urlsafe(24)          # the parent's private link to exactly this PDF
+    r["sent_to"] = mailer.send_report(storage.parent_emails(s), summary, sent_copy, s.get("parent_name", ""),
+                                      f"{settings.PUBLIC_URL}/r/{token}",
                                       filename=f"{_safe_name(s['name'])} - {key['title']} report.pdf")
+    r.setdefault("report_tokens", []).append(token)
     r["sent_at"], r["status"], r["send_error"] = storage.now_iso(), "Sent", None
     r["sent_pdf"] = str(sent_copy.relative_to(settings.DATA_DIR))
+    r["sent_filename"] = f"{_safe_name(s['name'])} - {key['title']} report.pdf"
     r["sent_score"] = marking.score(r, key)["total"]
     storage.save_result(r)
     audit(request, "send", test=r["test_id"], student=r["student_id"], to=r["sent_to"])

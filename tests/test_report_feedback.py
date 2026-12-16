@@ -213,8 +213,8 @@ class WritingCardRowsTest(unittest.TestCase):
     def setUp(self):
         support.reset()
         support.make_key("mock_test_1", "2026-12-20", title="Mock 1")
-        support.add_student("200001", "Ava Lee")
-        r = support.make_result("mock_test_1", "u1", "200001", status="Verified", writing=67.5)
+        support.add_student("201", "Ava Lee")
+        r = support.make_result("mock_test_1", "u1", "201", status="Verified", writing=67.5)
         r["writing_strength"], r["writing_next"] = "Lively opening.", "Check full stops."
         storage.save_result(r)
 
@@ -224,7 +224,7 @@ class WritingCardRowsTest(unittest.TestCase):
         self.assertEqual([r["question"] for r in card],
                          [c["key"] for c in marking.writing_rubric()] + ["strength", "next"])
         inp = eng.load_inputs("Mock 1", rows, str(settings.ENGINE_BANKS_DIR), str(settings.ENGINE_CONFIG_DIR))
-        a = eng.analyse("200001", inp)
+        a = eng.analyse("201", inp)
         self.assertEqual(a["scores"]["Writing"], 67.5)
         self.assertEqual(sum(c[1] for c in a["writing_detail"]["criteria"]), 67.5)
         self.assertEqual(a["writing_detail"]["next"], "Check full stops.")
@@ -249,8 +249,8 @@ class CorrectionSheetTest(unittest.TestCase):
     def setUp(self):
         support.reset()
         support.make_key("mock_test_1", "2026-12-20", title="Mock 1")
-        support.add_student("200001", "Ava Lee")
-        self.r = support.make_result("mock_test_1", "u1", "200001", answer="B", status="Verified", writing=50)
+        support.add_student("201", "Ava Lee")
+        self.r = support.make_result("mock_test_1", "u1", "201", answer="B", status="Verified", writing=50)
 
     def test_mistake_type_column(self):
         self.assertEqual(corrections.MISTAKE_TYPES, ("Careless", "Knowledge gap", "Reasoning"))
@@ -309,11 +309,11 @@ class StaffScreensTest(unittest.TestCase):
     def setUp(self):
         support.reset()
         support.make_key("mock_test_1", "2026-12-20", title="Mock 1")
-        for i, sid in enumerate(("200001", "200002", "200003")):
+        for i, sid in enumerate(("201", "202", "203")):
             support.add_student(sid, f"Kid {i}", year="Year 5")
-        support.make_result("mock_test_1", "u1", "200001", status="Needs review", flagged=("RC2",))
-        support.make_result("mock_test_1", "u2", "200002", status="Verified")                 # no Writing
-        support.make_result("mock_test_1", "u3", "200003", answer="B", status="Verified", writing=70)
+        support.make_result("mock_test_1", "u1", "201", status="Needs review", flagged=("RC2",))
+        support.make_result("mock_test_1", "u2", "202", status="Verified")                 # no Writing
+        support.make_result("mock_test_1", "u3", "203", answer="B", status="Verified", writing=70)
 
     def test_dashboard_says_what_to_do_next(self):
         from support import call
@@ -360,13 +360,14 @@ class SimpleReportTest(unittest.TestCase):
             path = simple_report.build_report("120106", "Mock 1", None, inp=inp, path=str(Path(tmp) / "s.pdf"))
             pdf = Path(path).read_bytes()
         text = " ".join(seen)
-        self.assertIn(b"drive.google.com", pdf)                                  # the booklet button is a link
+        self.assertNotIn(b"drive.google.com", pdf)                               # no booklet (client 16 Dec)
         self.assertIn(b"Carlito", pdf)                                           # the Calibri-compatible font
-        for s in ("Ethan scored", "Multiple changes", "Data Interpretation", "How to practise:",
-                  "GATE tips booklet", "0485 026 470", "Caspian Terrace", "Quantitative Reasoning is shown by topic"):
+        for s in ("Ethan scored", "Multiple changes", "Data Interpretation", "How to practise:", "by topic",
+                  "by pattern", "Shivan Bhargava", "0485 026 470", "Caspian Terrace", "Perth Modern School"):
             self.assertIn(s, text)
-        for gone in ("Track several things at once", "Deduce from clues", "marks lost", "Marked from the answer sheet"):
-            self.assertNotIn(gone.lower(), text)
+        for gone in ("Track several things at once", "Deduce from clues", "marks lost", "Marked from the answer sheet",
+                     "GATE tips booklet", "marks</b> away", "above the cut-off", "249.33"):
+            self.assertNotIn(gone.lower(), text.lower())
 
     def test_quantitative_is_reported_by_topic(self):
         from report_engine import simple_report
@@ -388,7 +389,7 @@ class SimpleReportTest(unittest.TestCase):
     def test_app_builds_the_chosen_style(self):
         support.reset()
         support.make_key("mock_test_1", "2026-12-20", title="Mock 1")
-        for i, sid in enumerate(("200001", "200002", "200003")):
+        for i, sid in enumerate(("201", "202", "203")):
             support.add_student(sid, f"Kid {i}")
             support.make_result("mock_test_1", f"u{i}", sid, status="Verified", writing=60)
         with mock.patch.object(settings, "REPORT_STYLE", "full"):
@@ -396,7 +397,7 @@ class SimpleReportTest(unittest.TestCase):
         with mock.patch.object(settings, "REPORT_STYLE", "simple"):
             self.assertEqual(parent_reports.status("mock_test_1")["state"], "stale")    # switching = rebuild
             parent_reports.build("mock_test_1")
-            pdf = (settings.REPORT_DIR / "mock_test_1" / "parent" / "200001.pdf").read_bytes()
+            pdf = (settings.REPORT_DIR / "mock_test_1" / "parent" / "201.pdf").read_bytes()
         from report_engine import simple_report
         self.assertNotEqual(pdf.count(b"/Type /Page\n"), eng.PAGES)          # not the 5-page full report
         self.assertIn(b"Carlito", pdf)
@@ -421,7 +422,7 @@ class TemplatesTest(unittest.TestCase):
     def test_app_builds_each_style(self):
         support.reset()
         support.make_key("mock_test_1", "2026-12-20", title="Mock 1")
-        for i, sid in enumerate(("200001", "200002", "200003")):
+        for i, sid in enumerate(("201", "202", "203")):
             support.add_student(sid, f"Kid {i}")
             support.make_result("mock_test_1", f"u{i}", sid, status="Verified", writing=60)
         for style in ("cards", "letter", "sidebar"):

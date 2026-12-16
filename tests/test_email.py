@@ -1,4 +1,5 @@
-"""The parent email: HTML + plain text, embedded logo, PDF, both parents, test mode."""
+"""The results email: navy header with score ring, scores, strength, focus, private report link,
+signature, PDF attached, both parents, test mode. Transactional: no offers, no unsubscribe line."""
 import unittest
 from unittest import mock
 
@@ -7,7 +8,13 @@ import support
 import mailer
 import settings
 
-NEXT = {"date": "2027-02-14", "title": "Mock 2"}
+SUMMARY = {"name": "Ava Lee", "first": "Ava", "year": "Year 5", "mock": "Mock 1", "date": "20 December 2026",
+           "total": 244, "max_total": 400, "band": "Some improvement needed",
+           "sections": [("Reading Comprehension", 17), ("Quantitative Reasoning", 71), ("Abstract Reasoning", 74),
+                        ("Writing", 81)],
+           "strength": "Ava demonstrated stronger performance in Abstract and Quantitative Reasoning.",
+           "focus": "Reading Comprehension would benefit from targeted attention, particularly finding details and inference."}
+URL = "https://marks.example/r/abcdefghijklmnopqrstuvwxyz012345"
 
 
 class EmailTest(unittest.TestCase):
@@ -16,45 +23,37 @@ class EmailTest(unittest.TestCase):
         self.pdf = support.TMP / "report.pdf"
         self.pdf.write_bytes(b"%PDF-1.4 fake")
 
-    def build(self, to=("mum@x.com", "dad@x.com"), name="Ava Lee", next_mock=NEXT):
-        return mailer.build_message(list(to), name, "Mock 1", self.pdf, next_mock)
+    def build(self, to=("mum@x.com", "dad@x.com"), summary=SUMMARY, parent="Priya", url=URL):
+        return mailer.build_message(list(to), summary, self.pdf, parent, url)
 
-    def test_structure_html_text_logo_and_pdf(self):
+    def test_structure_html_text_images_and_pdf(self):
         msg, _ = self.build()
         self.assertEqual(msg.get_content_type(), "multipart/mixed")
         text = msg.get_body(("plain",)).get_content()
-        html_part = msg.get_body(("html",))
-        html = html_part.get_content()
-        logo = [p for p in msg.walk() if p.get_content_type() == "image/jpeg"]
-        self.assertEqual(len(logo), 1)
-        cid = logo[0]["Content-ID"].strip("<>")
-        self.assertIn(f'src="cid:{cid}"', html)                             # logo embedded, not linked
+        html = msg.get_body(("html",)).get_content()
+        images = {p.get_content_type(): p["Content-ID"].strip("<>") for p in msg.walk()
+                  if p.get_content_maintype() == "image"}
+        self.assertEqual(set(images), {"image/jpeg", "image/png"})          # logo + score ring
+        for cid in images.values():
+            self.assertIn(f'src="cid:{cid}"', html)                          # embedded, not linked
         attachments = [p for p in msg.iter_attachments() if p.get_content_type() == "application/pdf"]
         self.assertEqual(attachments[0].get_filename(), "report.pdf")
         for body in (text, html):
-            self.assertIn("Ava", body)
-            self.assertIn("Sunday 14 February 2027", body)                 # next mock date
-            self.assertIn(f"The {settings.CENTRE_NAME} team", body)        # sign-off
-            self.assertIn("Unsubscribe", body)
+            self.assertIn("Dear Priya,", body)
+            for bit in ("Reading Comprehension", "17", "244", "400", "Abstract and Quantitative Reasoning",
+                        "finding details and inference", "Shivan Bhargava", "Founder &amp; Academic Director"
+                        if body is html else "Founder & Academic Director", URL):
+                self.assertIn(bit, body)
+            self.assertNotIn("Unsubscribe", body)                            # transactional
+        self.assertIn("VIEW AVA'S DETAILED REPORT", html)
+        self.assertIn("max-width:520px", html)                               # phone layout
 
-    def test_offer_and_enrol_link_appear_when_set(self):
-        url, offer = "https://example.test/enrol", "Book by 1 February for 10% off."
-        with mock.patch.object(settings, "OFFER_TEXT", offer), mock.patch.object(settings, "ENROL_URL", url):
-            msg, _ = self.build()
-        text = msg.get_body(("plain",)).get_content()
-        html = msg.get_body(("html",)).get_content()
-        self.assertIn(url, text)
-        self.assertIn(offer, text)
-        self.assertIn(f'href="{url}"', html)
-        self.assertIn(settings.ENROL_BUTTON, html)
+    def test_no_parent_name_says_dear_parent(self):
+        msg, _ = self.build(parent="")
+        self.assertIn("Dear Parent,", msg.get_body(("plain",)).get_content())
 
-    def test_defaults_leave_offer_and_button_out(self):
-        self.assertEqual((settings.ENROL_URL, settings.OFFER_TEXT), ("", ""))
-        msg, _ = self.build()
-        for body in (msg.get_body(("plain",)).get_content(), msg.get_body(("html",)).get_content()):
-            self.assertNotIn("PLACEHOLDER", body)
-            self.assertNotIn(settings.ENROL_BUTTON, body)
-            self.assertIn("Sunday 14 February 2027", body)                 # the date block stays
+    def test_ring_is_a_png(self):
+        self.assertTrue(mailer.ring_png(244, 400).startswith(b"\x89PNG"))
 
     def test_test_mode_redirects_and_names_both_parents(self):
         msg, to = self.build()
@@ -62,39 +61,34 @@ class EmailTest(unittest.TestCase):
         self.assertEqual(msg["To"], "dev@test.local")
         self.assertIn("[TEST to mum@x.com, dad@x.com]", msg["Subject"])
 
-    def test_live_mode_sends_to_both_parents(self):
+    def test_live_mode_sends_to_both_parents_without_test_tag(self):
         support.set_live()
         msg, to = self.build()
         self.assertEqual(to, ["mum@x.com", "dad@x.com"])
-        self.assertEqual(msg["Subject"], "Ava Lee - Mock 1 report")
+        self.assertEqual(msg["Subject"], "Ava Lee - Mock 1 results")
 
     def test_html_escapes_names(self):
-        msg, _ = self.build(name="<script>x</script> Lee")
+        msg, _ = self.build(summary={**SUMMARY, "name": "<script>x</script> Lee", "first": "<b>"})
         html = msg.get_body(("html",)).get_content()
         self.assertNotIn("<script>", html)
         self.assertIn("&lt;script&gt;", html)
 
-    def test_no_next_mock_and_no_offer_leaves_the_block_out(self):
-        with mock.patch.object(settings, "OFFER_TEXT", ""), mock.patch.object(settings, "ENROL_URL", ""):
-            msg, _ = self.build(next_mock=None)
-        html = msg.get_body(("html",)).get_content()
-        self.assertNotIn("Next mock", html)
-        self.assertNotIn(settings.ENROL_BUTTON, html)
-
-    def test_headers_from_reply_to_and_unsubscribe(self):
+    def test_headers_from_and_reply_to_no_unsubscribe(self):
         support.set_live()
         msg, to = self.build()
         self.assertEqual(msg["From"], "Test Centre <centre@test.local>")
         self.assertEqual(msg["Reply-To"], "office@test.local")
         self.assertEqual(msg["To"], "mum@x.com, dad@x.com")
-        self.assertEqual(msg["List-Unsubscribe"], "<mailto:office@test.local?subject=Unsubscribe>")
+        self.assertIsNone(msg["List-Unsubscribe"])
 
     def test_send_uses_starttls_and_smtp_login_without_sending(self):
         """Brevo: port 587 + STARTTLS, SMTP login, one message to both parents (SMTP is mocked)."""
         smtp = mock.MagicMock()
         support.set_live()
-        with mock.patch.object(settings, "SMTP_USERNAME", "relay-user"),              mock.patch.object(settings, "SMTP_PASSWORD", "relay-key"),              mock.patch("mailer.smtplib.SMTP", return_value=smtp) as SMTP:
-            went = mailer.send_report(["mum@x.com", "dad@x.com"], "Ava Lee", "Mock 1", self.pdf, NEXT)
+        with mock.patch.object(settings, "SMTP_USERNAME", "relay-user"), \
+                mock.patch.object(settings, "SMTP_PASSWORD", "relay-key"), \
+                mock.patch("mailer.smtplib.SMTP", return_value=smtp) as SMTP:
+            went = mailer.send_report(["mum@x.com", "dad@x.com"], SUMMARY, self.pdf, "Priya", URL)
         self.assertEqual(SMTP.call_args.args[:2], ("smtp.test.local", 587))
         smtp.starttls.assert_called_once()
         self.assertIsNotNone(smtp.starttls.call_args.kwargs["context"])         # certificate checked
@@ -103,8 +97,6 @@ class EmailTest(unittest.TestCase):
         sent = server.send_message.call_args.args[0]
         self.assertEqual(went, "mum@x.com, dad@x.com")
         self.assertEqual(sent["To"], "mum@x.com, dad@x.com")
-        self.assertEqual([p.get_filename() for p in sent.iter_attachments()
-                          if p.get_content_type() == "application/pdf"], ["report.pdf"])
 
     def test_old_send_all_to_off_does_not_mean_live(self):
         with mock.patch.object(settings, "SEND_ALL_TO", "OFF"):
@@ -117,7 +109,7 @@ class EmailTest(unittest.TestCase):
 
     def test_send_needs_configuration(self):
         with self.assertRaises(mailer.MailNotConfigured):
-            mailer.send_report(["mum@x.com"], "Ava", "Mock 1", self.pdf)
+            mailer.send_report(["mum@x.com"], SUMMARY, self.pdf)
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@
   <form method="post" class="card" id="review">
     <div class="card-body">
       <label>Student ID
-        <input name="student_id" value="{{ r.student_id or '' }}" pattern="\d{6}" list="ids" inputmode="numeric"
+        <input name="student_id" value="{{ r.student_id or '' }}" pattern="\d{{ '{' }}{{ settings.ID_DIGITS }}{{ '}' }}" list="ids" inputmode="numeric"
                {% if r.id_flagged or r.student_id not in students %}class="warn-input"{% endif %}>
         <datalist id="ids">{% for sid, s in students.items() %}<option value="{{ sid }}">{{ s.name }}</option>{% endfor %}</datalist>
         {% if r.student_id in students %}<span class="hint">{{ students[r.student_id].name }} · {{ students[r.student_id].batch }}</span>

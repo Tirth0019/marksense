@@ -20,7 +20,7 @@ from pathlib import Path
 import settings
 
 # New columns go at the END so older students.csv files still load.
-STUDENT_FIELDS = ["student_id", "name", "parent_email", "batch", "opt_out", "parent_email_2", "year"]
+STUDENT_FIELDS = ["student_id", "name", "parent_email", "batch", "opt_out", "parent_email_2", "year", "parent_name"]
 STUDENT_BACKUPS_KEPT = 50
 
 # One worker process (deploy/marksense.service), so a thread lock is enough to stop
@@ -84,12 +84,15 @@ def save_students(students: dict[str, dict]) -> None:
 
 
 def next_student_id(students: dict[str, dict]) -> str:
-    """Next free 6-digit ID (the ID is bubbled on the answer sheet)."""
-    nums = [int(i) for i in students if i.isdigit() and len(i) == 6]
-    n = max(nums) + 1 if nums else 200001  # 1000xx is reserved for seed_demo.py
-    while f"{n:06d}" in students:
+    """Next free ID (settings.ID_DIGITS digits; the ID is bubbled on the answer sheet).
+    Starts at 101; 9xx is reserved for seed_demo.py."""
+    d = settings.ID_DIGITS
+    first, last = 10 ** (d - 1) + 1, 9 * 10 ** (d - 1) - 1      # 3 digits: 101 .. 899
+    nums = [int(i) for i in students if i.isdigit() and len(i) == d and int(i) <= last]
+    n = max(nums) + 1 if nums else first
+    while f"{n:0{d}d}" in students:
         n += 1
-    return f"{n:06d}" if n <= 999999 else ""
+    return f"{n:0{d}d}" if n <= last else ""
 
 
 # ---------------------------------------------------------------- answer keys

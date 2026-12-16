@@ -84,14 +84,14 @@ check("school cut-offs are the published ones", "Example" not in
 # Students
 students = storage.load_students()
 check("student list loaded", len(students) > 0, "load students.csv")
-bad_ids = [s for s in students if not re.fullmatch(r"\d{6}", s)]
-check("student IDs are 6 digits", not bad_ids, f"fix: {bad_ids[:5]}")
+bad_ids = [s for s in students if not re.fullmatch(rf"\d{{{settings.ID_DIGITS}}}", s)]
+check(f"student IDs are {settings.ID_DIGITS} digits", not bad_ids, f"fix: {bad_ids[:5]}")
 bad_mail = [s["student_id"] for s in students.values() if not EMAIL.match(s.get("parent_email", ""))
             or (s.get("parent_email_2") and not EMAIL.match(s["parent_email_2"]))]
 check("parent emails look valid", not bad_mail, f"fix: {bad_mail[:5]}")
 no_year = [s["student_id"] for s in students.values() if s.get("year") not in settings.YEAR_LEVELS]
 check("every student has a Year (printed on the report)", not no_year, f"set Year for: {no_year[:5]}")
-demo = [s for s in students if s.startswith("1000")] + \
+demo = [s for s in students if s in ("901", "902", "903")] + \
        [r["upload_id"] for r in storage.list_results() if r["upload_id"].startswith("demo")]
 check("no demo data", not demo, "remove demo students/results (seed_demo.py output)")
 

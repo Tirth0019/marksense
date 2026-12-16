@@ -27,13 +27,19 @@
 
     <label>Student ID
       {% if creating %}
-      <input name="student_id" value="{{ s.student_id or '' }}" inputmode="numeric" pattern="\d{6}" maxlength="6" required
+      <input name="student_id" value="{{ s.student_id or '' }}" inputmode="numeric" pattern="[0-9]{{ '{' }}{{ settings.ID_DIGITS }}{{ '}' }}" maxlength="{{ settings.ID_DIGITS }}" required
              class="num {{ 'invalid' if errors.student_id }}">
-      <span class="hint">6 digits. The student bubbles this number on every answer sheet. The next free number is filled in for you.</span>
+      <span class="hint">{{ settings.ID_DIGITS }} digits. The student bubbles this number on every answer sheet. The next free number is filled in for you.</span>
       {% else %}
       <input value="{{ s.student_id }}" class="num" disabled>
       <span class="hint">Can't be changed: it links this student to their marked sheets.</span>
       {% endif %}{{ err("student_id") }}
+    </label>
+
+    <label>Parent's first name <span class="muted" style="font-weight:400">(optional)</span>
+      <input name="parent_name" value="{{ s.parent_name or '' }}" autocomplete="off" autocapitalize="words" maxlength="60"
+             placeholder="e.g. Ambuj">
+      <span class="hint">The results email starts "Dear Ambuj,". Left empty: "Dear Parent,".</span>
     </label>
 
     <label>Parent email
