@@ -21,7 +21,7 @@ descriptions, tips and practice tasks in config/qr_topics.csv. Reading and Abstr
 import os
 
 from reportlab.lib.colors import HexColor, white
-from reportlab.lib.enums import TA_RIGHT
+from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import (CondPageBreak, Flowable, Image, KeepTogether, Paragraph, SimpleDocTemplate,
@@ -257,6 +257,38 @@ class LinkButton(Flowable):
 
 def tel(phone):
     return 'tel:' + ''.join(ch for ch in phone if ch.isdigit() or ch == '+')
+
+
+class ScoreRing(Flowable):
+    """The total in an orange ring, as in the results email header."""
+
+    def __init__(self, total, max_total, size=104):
+        super().__init__()
+        self.total, self.max, self.size = total, max_total, size
+
+    def wrap(self, aw, ah):
+        return self.size, self.size
+
+    def draw(self):
+        c, d = self.canv, self.size
+        r, w = d / 2 - 7, 10
+        cx = cy = d / 2
+        c.setLineWidth(w)
+        c.setStrokeColor(HexColor('#D9DDEB'))
+        c.circle(cx, cy, r, stroke=1, fill=0)
+        frac = max(0.0, min(1.0, self.total / self.max if self.max else 0))
+        if frac:
+            c.setStrokeColor(HexColor(ORANGE))
+            c.setLineCap(1)
+            p = c.beginPath()
+            p.arc(cx - r, cy - r, cx + r, cy + r, startAng=90, extent=-360 * frac)
+            c.drawPath(p, stroke=1, fill=0)
+        c.setFillColor(HexColor(NAVY))
+        c.setFont(B(), 28)
+        c.drawCentredString(cx, cy - 3, f"{self.total:.0f}")
+        c.setFillColor(HexColor(MUTED))
+        c.setFont(F(), 9)
+        c.drawCentredString(cx, cy - 17, f"out of {self.max:.0f}")
 
 
 class Label(Flowable):
@@ -662,11 +694,10 @@ def story(a, inp):
 
     # ---- 1. overview
     out += [Label('Overview'), Spacer(1, 8)]
-    left = [Paragraph('TOTAL', st(8.5, FAINT, font=B())),
-            Paragraph(f"<font size=24><b>{a['total']:.0f}</b></font><font size=11 color='{MUTED}'> / {a['max_total']}</font>",
-                      st(11, NAVY, 28)), Spacer(1, 4),
-            Paragraph(f"<b>{esc(a['band'])}</b>", st(12, ORANGE_TXT, 15))]
-    t = Table([[left, Paragraph(summary(a, inp, ar), st(12, INK, 17))]], colWidths=[165, W - 165])
+    ring = ScoreRing(a['total'], a['max_total'])
+    ring.hAlign = 'CENTER'
+    left = [ring, Spacer(1, 8), Paragraph(f"<b>{esc(a['band'])}</b>", st(11.5, ORANGE_TXT, 14, align=TA_CENTER))]
+    t = Table([[left, Paragraph(summary(a, inp, ar), st(12, INK, 17))]], colWidths=[150, W - 150])
     t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), HexColor(NAVY_SOFT)), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
                            ('LEFTPADDING', (0, 0), (-1, -1), 14), ('RIGHTPADDING', (0, 0), (-1, -1), 14),
                            ('TOPPADDING', (0, 0), (-1, -1), 12), ('BOTTOMPADDING', (0, 0), (-1, -1), 12),
