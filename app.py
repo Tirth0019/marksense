@@ -828,7 +828,7 @@ def report_email_preview(test_id: str, upload_id: str):
     if not summary:
         raise HTTPException(409, "The report for this sheet isn't built yet.")
     ring = "data:image/png;base64," + base64.b64encode(mailer.ring_png(summary["total"], summary["max_total"])).decode()
-    return HTMLResponse(mailer.html_body(summary, s.get("parent_name", ""), "#preview-link", static_url("logo.jpg"), ring))
+    return HTMLResponse(mailer.html_body(summary, s.get("parent_name", ""), "#preview-link", static_url("logo_on_navy.png"), ring))
 
 
 @app.get("/r/{token}")

@@ -52,7 +52,7 @@ Checked 2026-12-09: Reading (10 papers), QR (Papers 1–9) and AR (Paper 1) impo
       (add `--force` to replace an existing mock), then delete the copies in `/tmp`.
 - [x] Parent report = her generator (v0.5.0), in `report_engine/`. Her `config/tips.csv` is the skill list and the
       tips (20 skills); `skills.json` and my DRAFT tips are retired. Her WhatsApp answers override her zip:
-      4 bands, Writing required, cut-offs shown (`SHOW_CUTOFFS`, on), Classic template (`REPORT_STYLE=simple`, the default since 15 Dec), her skill levels in `rules.py`.
+      4 bands, Writing required, cut-offs hidden (`SHOW_CUTOFFS`, off since 18 Dec), Classic template (`REPORT_STYLE=simple`, the default since 15 Dec), her skill levels in `rules.py`.
 - [ ] **Her banks on the server**: copy `question_bank_READING.csv`, `_QR.csv` and `_AR.csv` into
       `/opt/marksense/report_engine/banks/` (`chown marksense`). Not in git. `go_live_check.py` checks
       every mock's key against them question by question; a build refuses a mismatch. When a bank changes,

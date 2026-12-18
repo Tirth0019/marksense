@@ -881,7 +881,7 @@ def prepare(student_id, mock, responses_path, inp=None, show_cutoffs=None, **kw)
 
 def email_summary(student_id, mock, inp):
     """What the results email shows: scores, one strength, the focus (from the same priorities as the report)."""
-    a, inp, ar, focus, _ = prepare(student_id, mock, None, inp)
+    a, inp, ar, focus, strengths = prepare(student_id, mock, None, inp)
     first = a['first']
     secs = sorted(((a['scores'][s_], s_) for s_, _ in inp['sections']), reverse=True)
     best = [secs[0][1]] + ([secs[1][1]] if secs[0][0] - secs[1][0] <= 10 and secs[1][0] >= 50 else [])
@@ -892,6 +892,10 @@ def email_summary(student_id, mock, inp):
         strength = f"{first} demonstrated stronger performance in {both}."
     else:
         strength = f"{first}'s strongest section was {best[0]} ({a['scores'][best[0]]:.0f}/100)."
+    skill = next((g for g in strengths if g['section'] in best), strengths[0] if strengths else None)
+    if skill:
+        strength = (strength[:-1] + f", especially {skill['label'][0].lower() + skill['label'][1:]} "
+                    f"({skill['right']} of {skill['n']} right).")
     areas_ = [g['label'][0].lower() + g['label'][1:] for g in focus if g['section'] == weak][:2]
     focus_text = f"{weak} would benefit from targeted attention"
     focus_text += (", particularly " + " and ".join(areas_) + "." if areas_ else ".")

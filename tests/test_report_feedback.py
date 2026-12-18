@@ -363,10 +363,10 @@ class SimpleReportTest(unittest.TestCase):
         self.assertNotIn(b"drive.google.com", pdf)                               # no booklet (client 16 Dec)
         self.assertIn(b"Carlito", pdf)                                           # the Calibri-compatible font
         for s in ("Ethan scored", "Multiple changes", "Data Interpretation", "How to practise:", "by topic",
-                  "by pattern", "Shivan Bhargava", "0485 026 470", "Caspian Terrace", "Perth Modern School"):
+                  "by pattern", "Shivan Bhargava", "0485 026 470", "Caspian Terrace"):
             self.assertIn(s, text)
         for gone in ("Track several things at once", "Deduce from clues", "marks lost", "Marked from the answer sheet",
-                     "GATE tips booklet", "marks</b> away", "above the cut-off", "249.33"):
+                     "GATE tips booklet", "marks</b> away", "above the cut-off", "249.33", "Perth Modern School"):
             self.assertNotIn(gone.lower(), text.lower())
 
     def test_quantitative_is_reported_by_topic(self):

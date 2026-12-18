@@ -9,7 +9,7 @@ MIN_Q = 3            # a skill or topic is judged only with at least this many q
 LATE_FROM = 28       # questions 28-35 are the "last 8 questions" of a section
 PACING_BLANKS = 3    # "Possible pacing concern" only when at least this many of the last 8 are left blank
 MIN_CLASS = 3        # class averages are shown only when at least this many students sat the mock
-SHOW_CUTOFFS = True   # school cut-off chart: on with the published 2027 entry cut-offs (config/school_cutoffs.csv)
+SHOW_CUTOFFS = False   # client 18 Dec 2026: no school cut-off list in the report
 PLAN_TASKS = 3       # "This week's plan" on the last page: this many numbered tasks
 
 

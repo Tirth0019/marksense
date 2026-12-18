@@ -67,8 +67,8 @@ class HerConfigTest(unittest.TestCase):
         for old in ("SKILL_STRONG_PCT", "SKILL_WEAK_PCT", "SKILL_MIN_QUESTIONS"):
             self.assertFalse(hasattr(settings, old), old)
 
-    def test_cutoffs_on_by_default_with_the_published_values(self):
-        self.assertTrue(rules.SHOW_CUTOFFS)
+    def test_cutoffs_off_by_default_values_kept(self):
+        self.assertFalse(rules.SHOW_CUTOFFS)                       # client 18 Dec: no cut-off list
         tiers = [(float(r["min_total"]), r["schools"]) for r in self.read("school_cutoffs.csv")]
         self.assertEqual([t for t, _ in tiers], [249.33, 237.16, 228.95, 214.69])
         self.assertIn("Perth Modern School (249.33)", tiers[0][1])

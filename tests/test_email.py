@@ -31,10 +31,9 @@ class EmailTest(unittest.TestCase):
         self.assertEqual(msg.get_content_type(), "multipart/mixed")
         text = msg.get_body(("plain",)).get_content()
         html = msg.get_body(("html",)).get_content()
-        images = {p.get_content_type(): p["Content-ID"].strip("<>") for p in msg.walk()
-                  if p.get_content_maintype() == "image"}
-        self.assertEqual(set(images), {"image/jpeg", "image/png"})          # logo + score ring
-        for cid in images.values():
+        images = [p["Content-ID"].strip("<>") for p in msg.walk() if p.get_content_maintype() == "image"]
+        self.assertEqual(len(images), 2)                                     # logo + score ring
+        for cid in images:
             self.assertIn(f'src="cid:{cid}"', html)                          # embedded, not linked
         attachments = [p for p in msg.iter_attachments() if p.get_content_type() == "application/pdf"]
         self.assertEqual(attachments[0].get_filename(), "report.pdf")
@@ -48,9 +47,18 @@ class EmailTest(unittest.TestCase):
         self.assertIn("VIEW AVA'S DETAILED REPORT", html)
         self.assertIn("max-width:520px", html)                               # phone layout
 
-    def test_no_parent_name_says_dear_parent(self):
+    def test_no_parent_name_says_dear_parent_guardian(self):
         msg, _ = self.build(parent="")
-        self.assertIn("Dear Parent,", msg.get_body(("plain",)).get_content())
+        self.assertIn("Dear Parent/Guardian,", msg.get_body(("plain",)).get_content())
+
+    def test_client_wording_18_dec(self):
+        msg, _ = self.build()
+        html = msg.get_body(("html",)).get_content()
+        self.assertIn("Thank you for having Ava join us for the GATE Mock Test.", html)
+        self.assertNotIn("giving Ava the opportunity", html)
+        self.assertIn('bgcolor="#F5953E"', html)                              # a real button, Outlook too
+        self.assertLessEqual(html.count("Ava"), 6)                           # name not repeated everywhere
+        self.assertNotIn("Caspian Terrace", html)                            # simpler footer
 
     def test_ring_is_a_png(self):
         self.assertTrue(mailer.ring_png(244, 400).startswith(b"\x89PNG"))

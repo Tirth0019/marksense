@@ -49,7 +49,7 @@ def centre() -> dict:
         return {}
 
 
-def ring_png(total: float, max_total: float, size: int = 240) -> bytes:
+def ring_png(total: float, max_total: float, size: int = 330) -> bytes:
     """The orange score ring from the report header, as a PNG (email apps do not show SVG)."""
     from io import BytesIO
     from PIL import Image, ImageDraw, ImageFont
@@ -65,7 +65,7 @@ def ring_png(total: float, max_total: float, size: int = 240) -> bytes:
         d.arc(box, start=-90, end=-90 + 360 * frac, fill=settings.ACCENT_COLOUR, width=w)
     fonts = settings.ENGINE_DIR / "assets" / "fonts"
     big = ImageFont.truetype(str(fonts / "Carlito-Bold.ttf"), 78 * k)
-    small = ImageFont.truetype(str(fonts / "Carlito-Regular.ttf"), 22 * k)
+    small = ImageFont.truetype(str(fonts / "Carlito-Regular.ttf"), 30 * k)
     d.text((S / 2, S / 2 - 8 * k), f"{total:.0f}", font=big, fill="white", anchor="mm")
     d.text((S / 2, S / 2 + 44 * k), f"out of {max_total:.0f}", font=small, fill="#B9C0DA", anchor="mm")
     out = BytesIO()
@@ -74,39 +74,39 @@ def ring_png(total: float, max_total: float, size: int = 240) -> bytes:
 
 
 def greeting(parent_name: str) -> str:
-    """'Dear <name as typed on the student list>,' (so 'Li Ping' stays whole), or 'Dear Parent,'."""
+    """'Dear <parent's name as typed on the student list>,' (so 'Li Ping' stays whole), or 'Dear Parent/Guardian,'."""
     name = " ".join((parent_name or "").split())
-    return f"Dear {name}," if name else "Dear Parent,"
+    return f"Dear {name}," if name else "Dear Parent/Guardian,"
 
 
 def text_body(summary: dict, parent_name: str, report_url: str) -> str:
-    c = centre()
     first = summary["first"]
     lines = [greeting(parent_name), "",
-             f"Thank you for giving {first} the opportunity to participate in our GATE Mock Test.", "",
-             f"{first}'s personalised performance report is now ready!", "",
-             f"Here's a quick look at how {first} performed:", ""]
+             f"Thank you for having {first} join us for the GATE Mock Test.", "",
+             f"{first}'s personalised performance report is now ready.", "",
+             "Here's a quick look at the results:", ""]
     for name, score in summary["sections"]:
         lines.append(f"  {name}: {score}/100")
     lines += [f"  Overall: {summary['total']}/{summary['max_total']}", "",
               f"What went well: {summary['strength']}", "",
               f"Where to focus next: {summary['focus']}", "",
-              f"We've attached {first}'s detailed MarkSense report, which explains {first}'s skill-wise performance, "
-              f"highlights the questions worth revisiting and provides a personalised improvement plan.", ""]
+              "The detailed MarkSense report is attached. It explains performance skill by skill, highlights "
+              "the questions worth revisiting and gives a personalised improvement plan.", ""]
     if report_url:
-        lines += [f"View {first}'s detailed report: {report_url}", ""]
-    lines += [f"I'd encourage you to go through the improvement plan with {first}, as it identifies the areas "
-              f"to focus on before the next mock.", "",
-              f"If you'd like to discuss {first}'s performance or have any questions about the report, "
-              f"please feel free to reply to this email.", "",
-              "Warm regards,", "", settings.SIGNER_NAME, settings.SIGNER_TITLE, settings.SIGNER_CENTRE, "",
-              c.get("phone", settings.CENTRE_PHONE), "www." + settings.CENTRE_WEBSITE]
+        lines += [f"View the detailed report: {report_url}", ""]
+    lines += ["I'd encourage you to go through the improvement plan together, as it identifies the areas "
+              "to focus on before the next mock.", "",
+              "If you'd like to discuss the results or have any questions about the report, "
+              "please feel free to reply to this email.", "",
+              "Warm regards,", "", settings.SIGNER_NAME, settings.SIGNER_TITLE, settings.SIGNER_CENTRE,
+              centre().get("phone", settings.CENTRE_PHONE), "www." + settings.CENTRE_WEBSITE]
     return "\n".join(lines)
 
 
 def html_body(summary: dict, parent_name: str, report_url: str, logo_src: str, ring_src: str) -> str:
     """Email-client-safe HTML (tables, inline styles), with the report's navy header and score ring.
-    Stacks into one column on a phone."""
+    Stacks into one column on a phone. The header logo is a see-through PNG with white lettering, so no
+    box shows around it (also in dark mode)."""
     e = html.escape
     c = centre()
     navy, accent = settings.BRAND_COLOUR, settings.ACCENT_COLOUR
@@ -122,61 +122,56 @@ def html_body(summary: dict, parent_name: str, report_url: str, logo_src: str, r
              f'{summary["total"]}</strong><span style="color:#8A90A0">/{summary["max_total"]}</span></td></tr>')
     button = ""
     if report_url:
-        button = (f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 22px"><tr>'
-                  f'<td style="background:{accent};border-radius:24px"><a href="{e(report_url, quote=True)}" '
-                  f'style="display:inline-block;padding:13px 26px;font-size:15px;font-weight:bold;color:{navy};'
-                  f'text-decoration:none;letter-spacing:.02em;{font}">VIEW {first.upper()}\'S DETAILED REPORT</a></td>'
-                  f'</tr></table>')
-    sig_lines = "".join(f'<div style="margin:0 0 3px">{e(c[k])}</div>' for k in ("sign_address", "sign_where") if c.get(k))
+        href = e(report_url, quote=True)
+        # "bulletproof" button: the colour is on the cell AND the link, so it stays a button in Outlook too
+        button = (f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px">'
+                  f'<tr><td align="center" bgcolor="{accent}" style="background-color:{accent};border-radius:26px">'
+                  f'<a href="{href}" target="_blank" style="display:inline-block;background-color:{accent};'
+                  f'border:1px solid {accent};border-radius:26px;padding:14px 30px;font-size:15px;font-weight:bold;'
+                  f'color:{navy};text-decoration:none;letter-spacing:.03em;{font}">'
+                  f'VIEW {first.upper()}\'S DETAILED REPORT &rarr;</a></td></tr></table>')
     phone = c.get("phone", settings.CENTRE_PHONE)
     tel = "tel:" + "".join(ch for ch in phone if ch.isdigit() or ch == "+")
     url = c.get("sign_url") or f"https://www.{settings.CENTRE_WEBSITE}/"
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light">
 <title>{e(summary['mock'])} results</title>
 <style>@media only screen and (max-width:520px){{.stack{{display:block!important;width:100%!important;text-align:left!important}}
-.ring{{padding:0 24px 22px!important}} .ring img{{width:110px!important;height:110px!important}} .pad{{padding-left:20px!important;padding-right:20px!important}}
-.name{{font-size:26px!important}}}}</style></head>
+.ring{{padding:0 24px 24px!important}} .ring img{{width:140px!important;height:140px!important}} .pad{{padding-left:20px!important;padding-right:20px!important}}
+.name{{font-size:28px!important}}}}</style></head>
 <body style="margin:0;padding:0;background:#F3F4F8;{font}">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F3F4F8"><tr><td align="center" style="padding:20px 10px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:620px;background:#FFFFFF;border-radius:14px;overflow:hidden">
-<tr><td style="background:{navy};border-radius:14px 14px 0 0">
+<tr><td bgcolor="{navy}" style="background:{navy};border-radius:14px 14px 0 0">
  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-  <td class="stack" valign="middle" style="padding:24px 24px 22px">
-   <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#FFFFFF;border-radius:10px;padding:8px 12px">
-    <img src="{e(logo_src, quote=True)}" width="132" alt="{e(settings.CENTRE_NAME)}" style="display:block;border:0;width:132px;height:auto"></td></tr></table>
-   <div style="margin:16px 0 4px;font-size:14px;color:#B9C0DA;{font}">{e(summary['mock'])} report &middot; {e(summary['date'])}</div>
-   <div class="name" style="font-size:30px;line-height:1.15;font-weight:bold;color:#FFFFFF;{font}">{e(summary['name'])}</div>
-   <div style="margin-top:6px;font-size:15px;color:#DDE1EF;{font}">{e(summary['year'])} &middot; {e(c.get('test_name', 'GATE / ASET practice test'))}</div>
+  <td class="stack" valign="middle" style="padding:24px 10px 24px 28px">
+   <img src="{e(logo_src, quote=True)}" width="150" alt="{e(settings.CENTRE_NAME)}" style="display:block;border:0;outline:none;width:150px;height:auto">
+   <div style="margin:18px 0 6px;font-size:14px;color:#DDE1EF;{font}">{e(summary['mock'])} report &middot; {e(summary['date'])}</div>
+   <div class="name" style="font-size:32px;line-height:1.15;font-weight:bold;color:#FFFFFF;{font}">{e(summary['name'])}</div>
+   <div style="margin-top:7px;font-size:15px;color:#FFFFFF;{font}">{e(summary['year'])} &middot; {e(c.get('test_name', 'GATE / ASET practice test'))}</div>
   </td>
-  <td class="stack ring" valign="middle" align="right" width="150" style="padding:20px 24px 20px 0">
-   <img src="{e(ring_src, quote=True)}" width="130" height="130" alt="{summary['total']} out of {summary['max_total']}" style="display:inline-block;border:0;width:130px;height:130px"></td>
+  <td class="stack ring" valign="middle" align="right" width="190" style="padding:22px 26px 22px 0">
+   <img src="{e(ring_src, quote=True)}" width="165" height="165" alt="{summary['total']} out of {summary['max_total']}" style="display:inline-block;border:0;width:165px;height:165px"></td>
  </tr></table></td></tr>
-<tr><td class="pad" style="padding:28px 34px 8px">
+<tr><td class="pad" style="padding:28px 34px 6px">
  <p {p}>{e(greeting(parent_name))}</p>
- <p {p}>Thank you for giving {first} the opportunity to participate in our GATE Mock Test.</p>
- <p {p}><strong>{first}'s personalised performance report is now ready!</strong></p>
- <p style="margin:0 0 6px;font-size:15px;font-weight:bold;color:{navy};{font}">Here's a quick look at how {first} performed:</p>
+ <p {p}>Thank you for having {first} join us for the GATE Mock Test.</p>
+ <p {p}><strong>{first}'s personalised performance report is now ready.</strong></p>
+ <p style="margin:0 0 6px;font-size:15px;font-weight:bold;color:{navy};{font}">Here's a quick look at the results:</p>
  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px">{rows}</table>
  <p {p}><strong>What went well:</strong> {e(summary['strength'])}</p>
  <p {p}><strong>Where to focus next:</strong> {e(summary['focus'])}</p>
- <p {p}>We've attached {first}'s detailed MarkSense report, which explains {first}'s skill-wise performance, highlights the questions worth revisiting and provides a personalised improvement plan.</p>
+ <p {p}>The detailed MarkSense report is attached. It explains performance skill by skill, highlights the questions worth revisiting and gives a personalised improvement plan.</p>
  {button}
- <p {p}>I'd encourage you to go through the improvement plan with {first}, as it identifies the areas to focus on before the next mock.</p>
- <p {p}>If you'd like to discuss {first}'s performance or have any questions about the report, please feel free to reply to this email.</p>
+ <p {p}>I'd encourage you to go through the improvement plan together, as it identifies the areas to focus on before the next mock.</p>
+ <p {p}>If you'd like to discuss the results or have any questions about the report, please feel free to reply to this email.</p>
  <p style="margin:0 0 4px;font-size:15px;color:#1F2433;{font}">Warm regards,</p>
- <p style="margin:14px 0 22px;font-size:15px;line-height:1.5;color:#1F2433;{font}"><strong>{e(settings.SIGNER_NAME)}</strong><br>{e(settings.SIGNER_TITLE)}<br>{e(settings.SIGNER_CENTRE)}</p>
+ <p style="margin:14px 0 20px;font-size:15px;line-height:1.55;color:#1F2433;{font}"><strong>{e(settings.SIGNER_NAME)}</strong><br>{e(settings.SIGNER_TITLE)}<br>{e(settings.SIGNER_CENTRE)}<br>
+  <a href="{tel}" style="color:{navy};text-decoration:none">{e(phone)}</a> &middot; <a href="{e(url, quote=True)}" style="color:{navy}">{e(settings.CENTRE_WEBSITE)}</a></p>
 </td></tr>
-<tr><td class="pad" style="padding:0 34px 26px">
- <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E6E8EF;border-radius:10px;overflow:hidden">
- <tr><td style="padding:16px 18px;font-size:13px;line-height:1.5;color:#1F2433;{font}">
-  <img src="{e(logo_src, quote=True)}" width="110" alt="" style="display:block;border:0;width:110px;height:auto;margin:0 0 10px">
-  {sig_lines}<div style="margin:0 0 3px">Phone: <a href="{tel}" style="color:{navy};font-weight:bold;text-decoration:none">{e(phone)}</a></div>
-  <div style="color:#5F6676">{e(c.get('sign_ata', ''))}</div></td></tr>
- <tr><td style="background:{navy};padding:12px 18px;font-size:13px;line-height:1.5;color:#FFFFFF;{font}">
-  <strong>{e(c.get('sign_band', settings.CENTRE_NAME))}</strong><br>
-  <a href="{e(url, quote=True)}" style="color:#FFFFFF;font-weight:bold">{e(url)}</a></td></tr></table>
-</td></tr>
+<tr><td class="pad" style="padding:14px 34px 22px;border-top:1px solid #E6E8EF;font-size:12px;line-height:1.5;color:#7A8090;{font}">
+ {e(c.get('sign_ata', ''))}</td></tr>
 </table></td></tr></table></body></html>"""
 
 
@@ -201,8 +196,8 @@ def build_message(to_addrs: list[str], summary: dict, pdf: Path, parent_name: st
     msg.add_alternative(html_body(summary, parent_name, report_url, f"cid:{logo_cid[1:-1]}", f"cid:{ring_cid[1:-1]}"),
                         subtype="html")
     related = msg.get_payload()[1]
-    if settings.LOGO_FILE.exists():
-        related.add_related(settings.LOGO_FILE.read_bytes(), "image", "jpeg", cid=logo_cid, filename="logo.jpg")
+    if settings.LOGO_ON_NAVY.exists():
+        related.add_related(settings.LOGO_ON_NAVY.read_bytes(), "image", "png", cid=logo_cid, filename="logo.png")
     related.add_related(ring_png(summary["total"], summary["max_total"]), "image", "png", cid=ring_cid,
                         filename="score.png")
     msg.add_attachment(pdf.read_bytes(), maintype="application", subtype="pdf",

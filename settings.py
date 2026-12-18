@@ -32,6 +32,7 @@ for _d in (UPLOAD_DIR, RESULT_DIR, REPORT_DIR, DEBUG_DIR, KEYS_DIR):
 CENTRE_NAME = "Strive to Thrive"
 CENTRE_TAGLINE = "Your Journey to Success"
 LOGO_FILE = BASE_DIR / "static" / "logo.jpg"   # full logo, approx 2.1 : 1
+LOGO_ON_NAVY = BASE_DIR / "static" / "logo_on_navy.png"   # white text, see-through: for the navy email header
 LOGO_ASPECT = 588 / 282
 BRAND_COLOUR = "#243162"     # Deep Navy (her palette, Dec 2026)
 ACCENT_COLOUR = "#F5953E"    # Vibrant Orange
@@ -132,7 +133,7 @@ RECURRING_MIN_MOCKS = 2   # "Needs focus" in at least this many mocks = a recurr
 # School cut-offs on the report (chart, "marks to the next tier", tier in the goal box). Off: her
 # On by default: report_engine/config/school_cutoffs.csv holds the published 2027 Year 7 entry cut-offs
 # (DoE Round 1). Turn off with SHOW_CUTOFFS=off in /etc/marksense.env.
-SHOW_CUTOFFS = os.environ.get("SHOW_CUTOFFS", "on").strip().lower() in ("1", "on", "true", "yes")
+SHOW_CUTOFFS = os.environ.get("SHOW_CUTOFFS", "off").strip().lower() in ("1", "on", "true", "yes")  # client 18 Dec: no list
 # Which parent report: "full" (5 pages, every chart), "simple" (Classic: clean document),
 # "cards" (Dashboard), "letter" (a letter to the parent) or "sidebar" (Scorecard with a navy sidebar).
 REPORT_STYLES = ("full", "simple", "cards", "letter", "sidebar")

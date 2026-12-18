@@ -238,7 +238,7 @@ class ApprovedFlowTest(unittest.TestCase):
         self.assertEqual(pdf.body, (settings.REPORT_DIR / "mock_test_1" / "parent" / "201.pdf").read_bytes())
         email = call(app.app, "GET", "/reports/mock_test_1/u1/email")
         self.assertIn("Ava", email.text)
-        self.assertIn("Dear Parent,", email.text)                         # no parent name on file
+        self.assertIn("Dear Parent/Guardian,", email.text)                         # no parent name on file
         self.assertIn("DETAILED REPORT", email.text)
 
         self.assertEqual(self.post("/reports/mock_test_1/u1/approve").status, 303)
