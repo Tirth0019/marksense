@@ -14,7 +14,7 @@ Still open: answer keys and skills (due tomorrow), student list and tutor logins
 ## 0. Ask the client today (items that block you)
 
 1. ~~Band thresholds~~ **Confirmed 2026-12-09:** each of RC, QR, AR = correct ÷ 35 × 100; Writing out of
-   100 by hand; no negative marking, blank = 0; Likely well prepared 245+, Some improvement needed 220–244, Alright, but needs significant improvement 200–219, Developing under 200 (out of 400). Writing = 5 criteria, each out of 20, entered on the check page.
+   100 by hand; no negative marking, blank = 0; Likely well prepared 245+, Some improvement needed 220–244, Developing 200–219, Building foundations under 200 (out of 400). Writing = 5 criteria, each out of 20, entered on the check page.
 2. **Email** goes through Brevo (see §3). She needs a Brevo account with strivetothrive.com.au authenticated.
 3. **Walk-ins on the 20th.** It is a *free* mock, so expect children who are not on any list.
    Ask her to close registration on **Friday 18 Dec** so you can print personalised sheets.

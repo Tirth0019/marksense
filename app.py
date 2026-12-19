@@ -10,6 +10,7 @@ import base64
 import csv
 import io
 import json
+import html
 import re
 import secrets
 import logging
@@ -828,7 +829,34 @@ def report_email_preview(test_id: str, upload_id: str):
     if not summary:
         raise HTTPException(409, "The report for this sheet isn't built yet.")
     ring = "data:image/png;base64," + base64.b64encode(mailer.ring_png(summary["total"], summary["max_total"])).decode()
-    return HTMLResponse(mailer.html_body(summary, s.get("parent_name", ""), "#preview-link", static_url("logo_on_navy.png"), ring))
+    body = mailer.html_body(summary, s.get("parent_name", ""), "#preview-link", static_url("logo_on_navy.png"), ring)
+    return HTMLResponse(_with_check_bar(body, s, summary, key["title"]))
+
+
+def _with_check_bar(body: str, s: dict, summary: dict, title: str) -> str:
+    """A bar above the previewed email: who it goes to and its subject, so staff can check before Send."""
+    e = html.escape
+    to = storage.parent_emails(s)
+    redirect = settings.redirect_address()
+    to_html = (", ".join(f"<strong>{e(a)}</strong>" for a in to) if to
+               else '<strong style="color:#B3261E">No parent email on the student list: this cannot be sent</strong>')
+    who = e(s.get("name") or "this student")
+    note = ""
+    if redirect is not None:
+        note = (f'<div style="margin-top:8px;padding:8px 10px;background:#FFF4E8;border-radius:6px;color:#8A4B0F">'
+                f'<strong>Test mode:</strong> parent emails are switched off, so this will actually go to '
+                f'<strong>{e(redirect or "nobody (no test address set)")}</strong>.</div>')
+    bar = (f'<div style="font-family:Arial,Helvetica,sans-serif;background:#FFFFFF;border-bottom:3px solid #243162;'
+           f'padding:14px 18px;font-size:14px;line-height:1.6;color:#1F2433">'
+           f'<div style="font-size:11px;letter-spacing:.08em;color:#7A8090;font-weight:bold">CHECK BEFORE SENDING</div>'
+           f'<div><span style="display:inline-block;width:70px;color:#7A8090">To</span>{to_html}'
+           f' <span style="color:#7A8090">(parent of {who})</span></div>'
+           f'<div><span style="display:inline-block;width:70px;color:#7A8090">Subject</span>'
+           f'<strong>{e(mailer.subject(summary))}</strong></div>'
+           f'<div><span style="display:inline-block;width:70px;color:#7A8090">Attached</span>'
+           f'{e(_safe_name(summary["name"]))} - {e(title)} Progress Report.pdf</div>{note}</div>')
+    i = body.find(">", body.find("<body")) + 1
+    return body[:i] + bar + body[i:]
 
 
 @app.get("/r/{token}")

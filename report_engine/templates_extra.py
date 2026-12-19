@@ -526,7 +526,7 @@ def sidebar_story(a, inp, ar, focus, strengths, W):
     out += [KeepTogether([sr.Label('Question by question'), Spacer(1, 6),
                           sr.AnswerCircles(a, inp['sections'], r=3.0, lab_w=64)]), Spacer(1, 12)]
     out += [sr.Label('Skills at a glance'), Spacer(1, 4),
-            sr.KeepNextPara('Green = strong (70%+), yellow = building, orange = needs focus, grey = too few questions to judge.',
+            sr.KeepNextPara('Green = strong (70%+), yellow = building, orange = needs focus, grey = limited data.',
                             st(10, MUTED, 13)), sr.KeepNext(6),
             *[HeatGrid(ar, [s_]) for s_ in inp['sections']], Spacer(1, 10)]
     d = a['writing_detail'] or {}

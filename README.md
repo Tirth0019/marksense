@@ -110,8 +110,8 @@ pdftoppm -r 150 -png tmp.pdf tmp && python3 omr_reader.py tmp-1.png
 Read **PRODUCTION.md**: server setup, mock-day process, go-live gate, incident playbook.
 
 Confirmed with the client: 3 × 35 questions, options A–D, sender admin@strivetothrive.com.au.
-Bands from the client (v1.1, December 2026): Likely well prepared 245+, Some improvement needed 220–244, Alright, but needs
-significant improvement 200–219, Developing under 200 (`BANDS_OUT_OF = 400`), judged on the total as printed (rounded).
+Bands from the client (v1.1, December 2026): Likely well prepared 245+, Some improvement needed 220–244, Developing
+200–219, Building foundations under 200 (`BANDS_OUT_OF = 400`), judged on the total as printed (rounded).
 v1.1 report: 4 pages in her palette; Writing = 5 criteria from `report_engine/config/writing_rubric.csv`; skill
 descriptions and the weekly plan in `skill_descriptions.csv` and `weekly_plan.csv` (drafts for her approval).
 Scoring confirmed: RC, QR, AR each correct ÷ 35 × 100, Writing out of 100 by hand, total 400.

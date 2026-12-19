@@ -205,7 +205,7 @@ class MockOrderTest(unittest.TestCase):
                          ["Reading Comprehension", "Quantitative Reasoning", "Abstract Reasoning", "Writing"])
         # her four bands, judged on the printed (rounded) total: 244.6 prints "245"
         W, S, A, D = ("Likely well prepared", "Some improvement needed",
-                      "Alright, but needs significant improvement", "Developing")
+                      "Developing", "Building foundations")
         self.assertEqual([settings.band_for(t)[0] for t in (400, 245, 244.6, 244.4, 220, 219.4, 200, 199.6, 199.4, 0)],
                          [W, W, W, S, S, A, A, A, D, D])
         self.assertTrue(settings.bands_match_report())

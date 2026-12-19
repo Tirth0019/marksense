@@ -660,7 +660,7 @@ def section_block(a, inp, sec, ar):
     body = []
     for g in mine:
         lv = level(g['pct'], g['n'])
-        tag = Pill(*lv, size=7) if lv else Paragraph('too few questions to judge', st(8.5, FAINT, 10.5, align=TA_RIGHT))
+        tag = Pill(*lv, size=7) if lv else Paragraph('Limited data', st(8.5, FAINT, 10.5, align=TA_RIGHT))
         body.append([Paragraph(esc(g['label']), st(12, INK, 15)),
                      Bar(g['pct'] / 100, 130, ORANGE if lv and lv[0] == 'NEEDS FOCUS' else NAVY),
                      Paragraph(f"{g['right']} / {g['n']}", st(12, INK, 15, align=TA_RIGHT)), tag])

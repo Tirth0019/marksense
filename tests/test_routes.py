@@ -238,7 +238,13 @@ class ApprovedFlowTest(unittest.TestCase):
         self.assertEqual(pdf.body, (settings.REPORT_DIR / "mock_test_1" / "parent" / "201.pdf").read_bytes())
         email = call(app.app, "GET", "/reports/mock_test_1/u1/email")
         self.assertIn("Ava", email.text)
-        self.assertIn("Dear Parent,", email.text)                         # no parent name on file
+        self.assertIn("Dear Parent,", email.text)
+        # the check bar above the preview: who it goes to and the subject (client 19 Dec)
+        self.assertIn("CHECK BEFORE SENDING", email.text)
+        self.assertIn("STT GATE Mock Test", email.text)
+        self.assertIn("Test mode:", email.text)
+        to = storage.parent_emails(storage.load_students()["201"])
+        self.assertTrue(to and all(a in email.text for a in to))       # the parent address(es) it goes to
         self.assertIn("PROGRESS REPORT", email.text)
 
         self.assertEqual(self.post("/reports/mock_test_1/u1/approve").status, 303)

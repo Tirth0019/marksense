@@ -25,10 +25,10 @@ TEMPLATE = REAL / "examples" / "responses_TEMPLATE.csv"
 HER_PDFS = {
     "120101": ((26, 23, 21), (74, 66, 60), 64, 264, "Excellent", "Likely well prepared"),      # Ava Thompson
     "120102": ((28, 29, 23), (80, 83, 66), 72, 301, "Excellent", "Likely well prepared"),      # Liam Chen
-    "120103": ((21, 16, 20), (60, 46, 57), 55, 218, "Very good", "Alright, but needs significant improvement"),  # Zara
+    "120103": ((21, 16, 20), (60, 46, 57), 55, 218, "Very good", "Developing"),  # Zara
     "120104": ((22, 21, 18), (63, 60, 51), 60, 234, "Very good", "Some improvement needed"),   # Noah Williams
     "120105": ((25, 28, 22), (71, 80, 63), 68, 282, "Excellent", "Likely well prepared"),      # Isla Nguyen
-    "120106": ((21, 12, 15), (60, 34, 43), 48, 185, "Good", "Developing"),                     # Ethan Brown
+    "120106": ((21, 12, 15), (60, 34, 43), 48, 185, "Good", "Building foundations"),                   # Ethan Brown
 }
 HER_CLASS = {"Reading Comprehension": 68, "Quantitative Reasoning": 61, "Abstract Reasoning": 57, "Writing": 61}
 
@@ -47,7 +47,7 @@ class HerConfigTest(unittest.TestCase):
     def test_four_bands_out_of_400_same_as_settings(self):
         bands = [(int(r["min_total"]), r["band"]) for r in self.read("score_bands.csv")]
         self.assertEqual(bands, [(245, "Likely well prepared"), (220, "Some improvement needed"),
-                                 (200, "Alright, but needs significant improvement"), (0, "Developing")])
+                                 (200, "Developing"), (0, "Building foundations")])
         self.assertEqual(bands, [(m, name) for m, name, _ in settings.BANDS])
 
     def test_header_kept_and_sample_writing_note_removed(self):

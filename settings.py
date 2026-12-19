@@ -89,7 +89,7 @@ def max_total() -> float:
 
 
 # --- Overall rating bands (her 4 bands, CONFIRMED in her December 2026 feedback) ---------------
-# 245+ Likely well prepared, 220-244 Some improvement needed, 200-219 Alright, but needs significant
+# 245+ Likely well prepared, 220-244 Some improvement needed, 200-219 Developing, under 200 Building foundations (client 19 Dec); was: Alright, but needs significant
 # improvement, under 200 Developing; on the total out of 400 as printed (rounded: 244.6 -> 245).
 # The parent report reads report_engine/config/score_bands.csv; a test keeps the two identical.
 BANDS_CONFIRMED = True
@@ -97,8 +97,8 @@ BANDS_OUT_OF = 400
 BANDS = [  # (minimum total, label, pill colour)
     (245, "Likely well prepared", "#DDF3E6"),
     (220, "Some improvement needed", "#E3EAFB"),
-    (200, "Alright, but needs significant improvement", "#FDEBD8"),
-    (0, "Developing", "#F3E3E3"),
+    (200, "Developing", "#FDEBD8"),
+    (0, "Building foundations", "#F3E3E3"),
 ]
 
 

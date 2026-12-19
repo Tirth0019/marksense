@@ -124,8 +124,8 @@ class ReportTextTest(unittest.TestCase):
         cls.ethan_text = printed_text("120106", cls.rows)
 
     def test_four_bands_on_the_report(self):
-        self.assertEqual(self.ethan["band"], "Developing")                      # 185: under 200
-        self.assertIn("Developing", self.ethan_text)
+        self.assertEqual(self.ethan["band"], "Building foundations")            # 185: under 200
+        self.assertIn("Building foundations", self.ethan_text)
         self.assertNotIn("Concerning", self.ethan_text)
         zara_total = rules.shown_total(self.zara["total"])
         self.assertEqual(self.zara["band"], settings.band_for(self.zara["total"])[0], zara_total)
