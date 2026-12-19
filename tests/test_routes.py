@@ -238,8 +238,8 @@ class ApprovedFlowTest(unittest.TestCase):
         self.assertEqual(pdf.body, (settings.REPORT_DIR / "mock_test_1" / "parent" / "201.pdf").read_bytes())
         email = call(app.app, "GET", "/reports/mock_test_1/u1/email")
         self.assertIn("Ava", email.text)
-        self.assertIn("Dear Parent/Guardian,", email.text)                         # no parent name on file
-        self.assertIn("DETAILED REPORT", email.text)
+        self.assertIn("Dear Parent,", email.text)                         # no parent name on file
+        self.assertIn("PROGRESS REPORT", email.text)
 
         self.assertEqual(self.post("/reports/mock_test_1/u1/approve").status, 303)
         r = storage.load_result("mock_test_1", "u1")
@@ -258,7 +258,7 @@ class ApprovedFlowTest(unittest.TestCase):
         self.assertEqual((link.status, link.body), (200, self.sent[0]["bytes"]))
         self.assertEqual(call(app.app, "GET", "/r/" + "x" * 32, user="").status, 404)
         self.assertEqual(self.sent[0]["bytes"], pdf.body)                   # her report, as previewed
-        self.assertEqual(self.sent[0]["filename"], "Ava Lee - Mock Test 1 report.pdf")
+        self.assertEqual(self.sent[0]["filename"], "Ava Lee - Mock Test 1 Progress Report.pdf")
         kept = settings.DATA_DIR / storage.load_result("mock_test_1", "u1")["sent_pdf"]
         self.assertEqual(kept.read_bytes(), pdf.body)                       # a copy of what was sent
 
@@ -430,7 +430,7 @@ class OutputsTest(unittest.TestCase):
         tutor = call(app.app, "GET", "/reports/mock_test_1/tutor/subskills.csv")
         self.assertEqual(tutor.status, 200)
         self.assertEqual(call(app.app, "GET", "/reports/mock_test_1/tutor/other.csv").status, 404)
-        self.assertEqual(z.read("Ava Lee (201) - Mock Test 1 report.pdf"),        # her report, as built
+        self.assertEqual(z.read("Ava Lee (201) - Mock Test 1 Progress Report.pdf"),        # her report, as built
                          (settings.REPORT_DIR / "mock_test_1" / "parent" / "201.pdf").read_bytes())
         self.assertTrue(all("/" not in n and ".." not in n for n in names))
         self.assertIn("Ava Lee (201) - Mock Test 1 corrections.pdf", names)

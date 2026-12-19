@@ -13,7 +13,10 @@ SUMMARY = {"name": "Ava Lee", "first": "Ava", "year": "Year 5", "mock": "Mock 1"
            "sections": [("Reading Comprehension", 17), ("Quantitative Reasoning", 71), ("Abstract Reasoning", 74),
                         ("Writing", 81)],
            "strength": "Ava demonstrated stronger performance in Abstract and Quantitative Reasoning.",
-           "focus": "Reading Comprehension would benefit from targeted attention, particularly finding details and inference."}
+           "focus": "Reading Comprehension would benefit from targeted attention, particularly finding details and inference.",
+           "redo": [("Reading Comprehension", "https://testmoz.com/q/15835510"),
+                    ("Quantitative Reasoning", "https://testmoz.com/q/15831806"),
+                    ("Abstract Reasoning", "https://testmoz.com/q/15839758")]}
 URL = "https://marks.example/r/abcdefghijklmnopqrstuvwxyz012345"
 
 
@@ -38,18 +41,25 @@ class EmailTest(unittest.TestCase):
         attachments = [p for p in msg.iter_attachments() if p.get_content_type() == "application/pdf"]
         self.assertEqual(attachments[0].get_filename(), "report.pdf")
         for body in (text, html):
-            self.assertIn("Dear Priya,", body)
+            self.assertIn("Dear Parent,", body)                              # client 19 Dec
+            self.assertNotIn("MarkSense", body)
+            self.assertIn("valid for 24 hours", body)
+            for link in ("15835510", "15831806", "15839758"):
+                self.assertIn(f"https://testmoz.com/q/{link}", body)
+            for bit in ("Detailed skill-wise performance analysis", "Questions to revisit", "Remember, the purpose"):
+                self.assertIn(bit, body)
             for bit in ("Reading Comprehension", "17", "244", "400", "Abstract and Quantitative Reasoning",
                         "finding details and inference", "Shivan Bhargava", "Founder &amp; Academic Director"
                         if body is html else "Founder & Academic Director", URL):
                 self.assertIn(bit, body)
             self.assertNotIn("Unsubscribe", body)                            # transactional
-        self.assertIn("VIEW AVA'S DETAILED REPORT", html)
+        self.assertIn("VIEW AVA'S PROGRESS REPORT", html)
         self.assertIn("max-width:520px", html)                               # phone layout
 
-    def test_no_parent_name_says_dear_parent_guardian(self):
-        msg, _ = self.build(parent="")
-        self.assertIn("Dear Parent/Guardian,", msg.get_body(("plain",)).get_content())
+    def test_always_dear_parent(self):
+        for parent in ("", "Priya"):
+            msg, _ = self.build(parent=parent)
+            self.assertIn("Dear Parent,", msg.get_body(("plain",)).get_content())
 
     def test_client_wording_18_dec(self):
         msg, _ = self.build()
@@ -57,7 +67,7 @@ class EmailTest(unittest.TestCase):
         self.assertIn("Thank you for having Ava join us for the GATE Mock Test.", html)
         self.assertNotIn("giving Ava the opportunity", html)
         self.assertIn('bgcolor="#F5953E"', html)                              # a real button, Outlook too
-        self.assertLessEqual(html.count("Ava"), 6)                           # name not repeated everywhere
+        self.assertLessEqual(html.count("Ava"), 8)                           # name not repeated everywhere
         self.assertNotIn("Caspian Terrace", html)                            # simpler footer
 
     def test_ring_is_a_png(self):
@@ -73,7 +83,7 @@ class EmailTest(unittest.TestCase):
         support.set_live()
         msg, to = self.build()
         self.assertEqual(to, ["mum@x.com", "dad@x.com"])
-        self.assertEqual(msg["Subject"], "Ava Lee - Mock 1 results")
+        self.assertEqual(msg["Subject"], "STT GATE Mock Test 1 | Ava's Progress Report")
 
     def test_html_escapes_names(self):
         msg, _ = self.build(summary={**SUMMARY, "name": "<script>x</script> Lee", "first": "<b>"})

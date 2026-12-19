@@ -73,31 +73,48 @@ def ring_png(total: float, max_total: float, size: int = 330) -> bytes:
     return out.getvalue()
 
 
-def greeting(parent_name: str) -> str:
-    """'Dear <parent's name as typed on the student list>,' (so 'Li Ping' stays whole), or 'Dear Parent/Guardian,'."""
-    name = " ".join((parent_name or "").split())
-    return f"Dear {name}," if name else "Dear Parent/Guardian,"
+def greeting(parent_name: str = "") -> str:
+    """Always 'Dear Parent,' (client 19 Dec). parent_name is kept on the student list but not used here."""
+    return "Dear Parent,"
+
+
+REPORT_INCLUDES = ["Detailed skill-wise performance analysis", "Identified strengths and learning gaps",
+                   "Questions to revisit", "Personalised recommendations for improvement"]
+PURPOSE = ("Remember, the purpose of our mock test series is not simply to achieve a higher score, but to identify "
+           "learning gaps, develop effective exam strategies and build confidence through consistent improvement.")
+SHORT_SECTION = {"Reading Comprehension": "Reading", "Quantitative Reasoning": "Quantitative Reasoning",
+                 "Abstract Reasoning": "Abstract Reasoning"}
+
+
+def subject(summary: dict) -> str:
+    """'STT GATE Mock Test 1 | Rohan's Progress Report'."""
+    num = "".join(ch for ch in summary["mock"] if ch.isdigit())
+    return f"STT GATE Mock Test {num or summary['mock']} | {summary['first']}'s Progress Report"
 
 
 def text_body(summary: dict, parent_name: str, report_url: str) -> str:
     first = summary["first"]
-    lines = [greeting(parent_name), "",
+    lines = [greeting(), "",
              f"Thank you for having {first} join us for the GATE Mock Test.", "",
-             f"{first}'s personalised performance report is now ready.", "",
+             f"{first}'s personalised Progress Report is now ready.", "",
              "Here's a quick look at the results:", ""]
     for name, score in summary["sections"]:
         lines.append(f"  {name}: {score}/100")
     lines += [f"  Overall: {summary['total']}/{summary['max_total']}", "",
               f"What went well: {summary['strength']}", "",
-              f"Where to focus next: {summary['focus']}", "",
-              "The detailed MarkSense report is attached. It explains performance skill by skill, highlights "
-              "the questions worth revisiting and gives a personalised improvement plan.", ""]
+              f"Where to focus next: {summary['focus']}", ""]
+    if summary.get("redo"):
+        lines += ["REDO THE TESTS ONLINE - these links are valid for 24 hours:"]
+        lines += [f"  {SHORT_SECTION.get(sec, sec)}: {url}" for sec, url in summary["redo"]]
+        lines += [""]
+    lines += ["Your personalised Progress Report (attached) includes:"]
+    lines += [f"  - {x}" for x in REPORT_INCLUDES]
+    lines += [""]
     if report_url:
-        lines += [f"View the detailed report: {report_url}", ""]
-    lines += ["I'd encourage you to go through the improvement plan together, as it identifies the areas "
-              "to focus on before the next mock.", "",
-              "If you'd like to discuss the results or have any questions about the report, "
-              "please feel free to reply to this email.", "",
+        lines += [f"View {first}'s Progress Report: {report_url}", ""]
+    lines += [f"We encourage {first} to review the report and work through the recommended areas before the next "
+              f"mock test.", "", PURPOSE, "",
+              f"Should you have any questions about {first}'s performance, please feel free to reply to this email.", "",
               "Warm regards,", "", settings.SIGNER_NAME, settings.SIGNER_TITLE, settings.SIGNER_CENTRE,
               centre().get("phone", settings.CENTRE_PHONE), "www." + settings.CENTRE_WEBSITE]
     return "\n".join(lines)
@@ -120,6 +137,22 @@ def html_body(summary: dict, parent_name: str, report_url: str, logo_src: str, r
     rows += (f'<tr><td style="padding:11px 0 4px;font-size:16px;font-weight:bold;color:{navy};{font}">Overall</td>'
              f'<td align="right" style="padding:11px 0 4px;font-size:16px;color:{navy};{font}"><strong>'
              f'{summary["total"]}</strong><span style="color:#8A90A0">/{summary["max_total"]}</span></td></tr>')
+    redo = ""
+    if summary.get("redo"):
+        links = "".join(
+            f'<tr><td style="padding:6px 0;font-size:15px;color:#1F2433;{font}"><strong>{e(SHORT_SECTION.get(sec, sec))}</strong></td>'
+            f'<td align="right" style="padding:6px 0"><a href="{e(url, quote=True)}" target="_blank" '
+            f'style="display:inline-block;background-color:{navy};border-radius:18px;padding:8px 18px;font-size:14px;'
+            f'font-weight:bold;color:#FFFFFF;text-decoration:none;{font}">Start test &rarr;</a></td></tr>'
+            for sec, url in summary["redo"])
+        redo = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 22px;'
+                f'background-color:#FFF4E8;border:2px solid {accent};border-radius:12px"><tr><td style="padding:16px 18px">'
+                f'<div style="font-size:16px;font-weight:bold;color:{navy};{font}">Redo the tests online</div>'
+                f'<div style="margin:4px 0 10px;font-size:14px;font-weight:bold;color:#B3261E;{font}">'
+                f'&#9200; These links are valid for 24 hours only.</div>'
+                f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0">{links}</table>'
+                f'</td></tr></table>')
+    includes = "".join(f'<li style="margin:0 0 4px">{e(x)}</li>' for x in REPORT_INCLUDES)
     button = ""
     if report_url:
         href = e(report_url, quote=True)
@@ -129,14 +162,14 @@ def html_body(summary: dict, parent_name: str, report_url: str, logo_src: str, r
                   f'<a href="{href}" target="_blank" style="display:inline-block;background-color:{accent};'
                   f'border:1px solid {accent};border-radius:26px;padding:14px 30px;font-size:15px;font-weight:bold;'
                   f'color:{navy};text-decoration:none;letter-spacing:.03em;{font}">'
-                  f'VIEW {first.upper()}\'S DETAILED REPORT &rarr;</a></td></tr></table>')
+                  f'VIEW {first.upper()}\'S PROGRESS REPORT &rarr;</a></td></tr></table>')
     phone = c.get("phone", settings.CENTRE_PHONE)
     tel = "tel:" + "".join(ch for ch in phone if ch.isdigit() or ch == "+")
     url = c.get("sign_url") or f"https://www.{settings.CENTRE_WEBSITE}/"
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light">
-<title>{e(summary['mock'])} results</title>
+<title>{e(subject(summary))}</title>
 <style>@media only screen and (max-width:520px){{.stack{{display:block!important;width:100%!important;text-align:left!important}}
 .ring{{padding:0 24px 24px!important}} .ring img{{width:140px!important;height:140px!important}} .pad{{padding-left:20px!important;padding-right:20px!important}}
 .name{{font-size:28px!important}}}}</style></head>
@@ -147,7 +180,7 @@ def html_body(summary: dict, parent_name: str, report_url: str, logo_src: str, r
  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
   <td class="stack" valign="middle" style="padding:24px 10px 24px 28px">
    <img src="{e(logo_src, quote=True)}" width="150" alt="{e(settings.CENTRE_NAME)}" style="display:block;border:0;outline:none;width:150px;height:auto">
-   <div style="margin:18px 0 6px;font-size:14px;color:#DDE1EF;{font}">{e(summary['mock'])} report &middot; {e(summary['date'])}</div>
+   <div style="margin:18px 0 6px;font-size:14px;color:#DDE1EF;{font}">{e(summary['mock'])} Progress Report &middot; {e(summary['date'])}</div>
    <div class="name" style="font-size:32px;line-height:1.15;font-weight:bold;color:#FFFFFF;{font}">{e(summary['name'])}</div>
    <div style="margin-top:7px;font-size:15px;color:#FFFFFF;{font}">{e(summary['year'])} &middot; {e(c.get('test_name', 'GATE / ASET practice test'))}</div>
   </td>
@@ -155,17 +188,20 @@ def html_body(summary: dict, parent_name: str, report_url: str, logo_src: str, r
    <img src="{e(ring_src, quote=True)}" width="165" height="165" alt="{summary['total']} out of {summary['max_total']}" style="display:inline-block;border:0;width:165px;height:165px"></td>
  </tr></table></td></tr>
 <tr><td class="pad" style="padding:28px 34px 6px">
- <p {p}>{e(greeting(parent_name))}</p>
+ <p {p}>{e(greeting())}</p>
  <p {p}>Thank you for having {first} join us for the GATE Mock Test.</p>
- <p {p}><strong>{first}'s personalised performance report is now ready.</strong></p>
+ <p {p}><strong>{first}'s personalised Progress Report is now ready.</strong></p>
  <p style="margin:0 0 6px;font-size:15px;font-weight:bold;color:{navy};{font}">Here's a quick look at the results:</p>
  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px">{rows}</table>
  <p {p}><strong>What went well:</strong> {e(summary['strength'])}</p>
  <p {p}><strong>Where to focus next:</strong> {e(summary['focus'])}</p>
- <p {p}>The detailed MarkSense report is attached. It explains performance skill by skill, highlights the questions worth revisiting and gives a personalised improvement plan.</p>
+ {redo}
+ <p style="margin:0 0 6px;font-size:15px;line-height:1.6;color:#1F2433;{font}">Your personalised Progress Report (attached) includes:</p>
+ <ul style="margin:0 0 18px;padding-left:22px;font-size:15px;line-height:1.6;color:#1F2433;{font}">{includes}</ul>
  {button}
- <p {p}>I'd encourage you to go through the improvement plan together, as it identifies the areas to focus on before the next mock.</p>
- <p {p}>If you'd like to discuss the results or have any questions about the report, please feel free to reply to this email.</p>
+ <p {p}>We encourage {first} to review the report and work through the recommended areas before the next mock test.</p>
+ <p {p}>{e(PURPOSE)}</p>
+ <p {p}>Should you have any questions about {first}'s performance, please feel free to reply to this email.</p>
  <p style="margin:0 0 4px;font-size:15px;color:#1F2433;{font}">Warm regards,</p>
  <p style="margin:14px 0 20px;font-size:15px;line-height:1.55;color:#1F2433;{font}"><strong>{e(settings.SIGNER_NAME)}</strong><br>{e(settings.SIGNER_TITLE)}<br>{e(settings.SIGNER_CENTRE)}<br>
   <a href="{tel}" style="color:{navy};text-decoration:none">{e(phone)}</a> &middot; <a href="{e(url, quote=True)}" style="color:{navy}">{e(settings.CENTRE_WEBSITE)}</a></p>
@@ -185,8 +221,8 @@ def build_message(to_addrs: list[str], summary: dict, pdf: Path, parent_name: st
     actual_to = [redirect] if redirect else list(to_addrs)
 
     msg = EmailMessage()
-    subject = f"{summary['name']} - {summary['mock']} results"
-    msg["Subject"] = f"[TEST to {', '.join(to_addrs)}] {subject}" if redirect else subject
+    subject_ = subject(summary)
+    msg["Subject"] = f"[TEST to {', '.join(to_addrs)}] {subject_}" if redirect else subject_
     msg["From"] = formataddr((settings.MAIL_FROM_NAME, settings.MAIL_FROM))
     msg["To"] = ", ".join(actual_to)
     msg["Reply-To"] = settings.REPLY_TO

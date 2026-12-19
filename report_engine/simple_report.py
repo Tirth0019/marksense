@@ -557,7 +557,7 @@ class Header(Flowable):
         t.textLine((centre.get('tagline') or '').upper())
         c.drawText(t)
         _nospace(c)
-        tag = f"{inp['mock']} REPORT".upper()
+        tag = f"{inp['mock']} PROGRESS REPORT".upper()
         from reportlab.pdfbase.pdfmetrics import stringWidth
         tw = stringWidth(tag, B(), 7.5) + 1.2 * len(tag) + 18
         c.setFillColor(HexColor(ORANGE))
@@ -903,7 +903,8 @@ def email_summary(student_id, mock, inp):
     return {'name': a['name'], 'first': first, 'year': a['year'], 'mock': inp['mock'],
             'date': inp['mock_info']['date'], 'total': round(a['total']), 'max_total': a['max_total'],
             'sections': [(n, round(v)) for n, v in rows], 'strength': strength, 'focus': focus_text,
-            'band': a['band']}
+            'band': a['band'],
+            'redo': [(s_, inp['redo'][s_]) for s_, _ in inp['sections'] if (inp.get('redo') or {}).get(s_)]}
 
 
 def build_report(student_id, mock, responses_path, inp=None, path=None, show_cutoffs=None, **kw):

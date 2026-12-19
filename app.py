@@ -884,7 +884,7 @@ def report_zip(request: Request, test_id: str):
             if r["status"] not in PREVIEWABLE:
                 continue
             who = _safe_name(f"{students.get(r['student_id'], {}).get('name', 'Unknown')} ({r['student_id']})")
-            z.write(built / f"{r['student_id']}.pdf", f"{who} - {key['title']} report.pdf")
+            z.write(built / f"{r['student_id']}.pdf", f"{who} - {key['title']} Progress Report.pdf")
             z.write(_corrections_pdf(r), f"{who} - {key['title']} corrections.pdf")
             n += 1
         for fname, label in (("tutor_tags.csv", "Tutor - question tags"), ("tutor_subskills.csv", "Tutor - sub-skills")):
@@ -967,11 +967,11 @@ def _send(r: dict, students: dict, request: Request | None) -> None:
     token = secrets.token_urlsafe(24)          # the parent's private link to exactly this PDF
     r["sent_to"] = mailer.send_report(storage.parent_emails(s), summary, sent_copy, s.get("parent_name", ""),
                                       f"{settings.PUBLIC_URL}/r/{token}",
-                                      filename=f"{_safe_name(s['name'])} - {key['title']} report.pdf")
+                                      filename=f"{_safe_name(s['name'])} - {key['title']} Progress Report.pdf")
     r.setdefault("report_tokens", []).append(token)
     r["sent_at"], r["status"], r["send_error"] = storage.now_iso(), "Sent", None
     r["sent_pdf"] = str(sent_copy.relative_to(settings.DATA_DIR))
-    r["sent_filename"] = f"{_safe_name(s['name'])} - {key['title']} report.pdf"
+    r["sent_filename"] = f"{_safe_name(s['name'])} - {key['title']} Progress Report.pdf"
     r["sent_score"] = marking.score(r, key)["total"]
     storage.save_result(r)
     audit(request, "send", test=r["test_id"], student=r["student_id"], to=r["sent_to"])
