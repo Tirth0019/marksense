@@ -82,6 +82,10 @@ REPORT_INCLUDES = ["Detailed skill-wise performance analysis", "Identified stren
                    "Questions to revisit", "Personalised recommendations for improvement"]
 PURPOSE = ("Remember, the purpose of our mock test series is not simply to achieve a higher score, but to identify "
            "learning gaps, develop effective exam strategies and build confidence through consistent improvement.")
+REDO_WHY = ("Why redo the tests? While the questions are still fresh, a second attempt turns mistakes into learning: "
+            "{first} can work out why each wrong answer was wrong, practise the right method and finish the questions "
+            "left unanswered. It is practice, not a new score, and it builds the confidence and timing that carry "
+            "into the next mock test.")
 SHORT_SECTION = {"Reading Comprehension": "Reading", "Quantitative Reasoning": "Quantitative Reasoning",
                  "Abstract Reasoning": "Abstract Reasoning"}
 
@@ -103,15 +107,16 @@ def text_body(summary: dict, parent_name: str, report_url: str) -> str:
     lines += [f"  Overall: {summary['total']}/{summary['max_total']}", "",
               f"What went well: {summary['strength']}", "",
               f"Where to focus next: {summary['focus']}", ""]
-    if summary.get("redo"):
-        lines += ["REDO THE TESTS ONLINE - these links are valid for 24 hours:"]
-        lines += [f"  {SHORT_SECTION.get(sec, sec)}: {url}" for sec, url in summary["redo"]]
-        lines += [""]
     lines += ["Your personalised Progress Report (attached) includes:"]
     lines += [f"  - {x}" for x in REPORT_INCLUDES]
     lines += [""]
     if report_url:
         lines += [f"View {first}'s Progress Report: {report_url}", ""]
+    if summary.get("redo"):
+        lines += ["REDO THE TESTS ONLINE - these links are valid for 24 hours:",
+                  REDO_WHY.format(first=first)]
+        lines += [f"  {SHORT_SECTION.get(sec, sec)}: {url}" for sec, url in summary["redo"]]
+        lines += [""]
     lines += [f"We encourage {first} to review the report and work through the recommended areas before the next "
               f"mock test.", "", PURPOSE, "",
               f"Should you have any questions about {first}'s performance, please feel free to reply to this email.", "",
@@ -150,6 +155,8 @@ def html_body(summary: dict, parent_name: str, report_url: str, logo_src: str, r
                 f'<div style="font-size:16px;font-weight:bold;color:{navy};{font}">Redo the tests online</div>'
                 f'<div style="margin:4px 0 10px;font-size:14px;font-weight:bold;color:#B3261E;{font}">'
                 f'&#9200; These links are valid for 24 hours only.</div>'
+                f'<div style="margin:0 0 10px;font-size:14px;line-height:1.55;color:#1F2433;{font}">'
+                f'{e(REDO_WHY.format(first=summary["first"])).replace("Why redo the tests?", "<strong>Why redo the tests?</strong>", 1)}</div>'
                 f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0">{links}</table>'
                 f'</td></tr></table>')
     includes = "".join(f'<li style="margin:0 0 4px">{e(x)}</li>' for x in REPORT_INCLUDES)
@@ -195,10 +202,10 @@ def html_body(summary: dict, parent_name: str, report_url: str, logo_src: str, r
  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px">{rows}</table>
  <p {p}><strong>What went well:</strong> {e(summary['strength'])}</p>
  <p {p}><strong>Where to focus next:</strong> {e(summary['focus'])}</p>
- {redo}
  <p style="margin:0 0 6px;font-size:15px;line-height:1.6;color:#1F2433;{font}">Your personalised Progress Report (attached) includes:</p>
  <ul style="margin:0 0 18px;padding-left:22px;font-size:15px;line-height:1.6;color:#1F2433;{font}">{includes}</ul>
  {button}
+ {redo}
  <p {p}>We encourage {first} to review the report and work through the recommended areas before the next mock test.</p>
  <p {p}>{e(PURPOSE)}</p>
  <p {p}>Should you have any questions about {first}'s performance, please feel free to reply to this email.</p>

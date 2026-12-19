@@ -44,6 +44,9 @@ class EmailTest(unittest.TestCase):
             self.assertIn("Dear Parent,", body)                              # client 19 Dec
             self.assertNotIn("MarkSense", body)
             self.assertIn("valid for 24 hours", body)
+            self.assertIn("Why redo the tests?", body)
+            self.assertLess(body.index("Ava's Progress Report" if body is text else "PROGRESS REPORT"),
+                            body.index("valid for 24 hours"))                 # redo box after the report link
             for link in ("15835510", "15831806", "15839758"):
                 self.assertIn(f"https://testmoz.com/q/{link}", body)
             for bit in ("Detailed skill-wise performance analysis", "Questions to revisit", "Remember, the purpose"):
@@ -67,7 +70,7 @@ class EmailTest(unittest.TestCase):
         self.assertIn("Thank you for having Ava join us for the GATE Mock Test.", html)
         self.assertNotIn("giving Ava the opportunity", html)
         self.assertIn('bgcolor="#F5953E"', html)                              # a real button, Outlook too
-        self.assertLessEqual(html.count("Ava"), 8)                           # name not repeated everywhere
+        self.assertLessEqual(html.count("Ava"), 9)                           # name not repeated everywhere
         self.assertNotIn("Caspian Terrace", html)                            # simpler footer
 
     def test_ring_is_a_png(self):
