@@ -242,7 +242,8 @@ def dashboard(request: Request):
         counts.setdefault(r["test_id"], {}).setdefault(r["status"], 0)
         counts[r["test_id"]][r["status"]] += 1
     current = _current_test(keys, results)
-    return render(request, "dashboard.html", keys=keys, counts=counts, recent=results[:15],
+    shown = [r for r in results if r.get("error") != "discarded by tutor"]   # discarded: out of the way
+    return render(request, "dashboard.html", keys=keys, counts=counts, recent=shown[:15],
                   students=storage.load_students(), current=current,
                   todo=_next_steps(current, results) if current else None)
 
@@ -252,7 +253,9 @@ def dashboard(request: Request):
 def scan_form(request: Request, test: str | None = None):
     keys = storage.load_keys()
     results = storage.list_results(test) if test else []
-    return render(request, "scan.html", keys=keys, test=test, results=results,
+    hidden = sum(r.get("error") == "discarded by tutor" for r in results)
+    results = [r for r in results if r.get("error") != "discarded by tutor"]
+    return render(request, "scan.html", keys=keys, test=test, results=results, discarded=hidden,
                   students=storage.load_students())
 
 
@@ -473,8 +476,9 @@ async def result_writing(request: Request, test_id: str, upload_id: str):
 
 
 @app.post("/review/{test_id}/{upload_id}/discard")
-def review_discard(request: Request, test_id: str, upload_id: str):
-    """Retakes and duplicates: keep the file for the record, take it out of play."""
+def review_discard(request: Request, test_id: str, upload_id: str, next: str = Form("")):
+    """Retakes and duplicates: keep the file for the record, take it out of play.
+    next: the page to go back to (the dashboard or Scan list discard straight from the row)."""
     r = storage.load_result(test_id, upload_id)
     if r["status"] == "Sent":
         raise HTTPException(409, "Cannot discard a sent report")
@@ -482,6 +486,8 @@ def review_discard(request: Request, test_id: str, upload_id: str):
     r["error"] = "discarded by tutor"
     storage.save_result(r)
     audit(request, "discard", test=test_id, upload=upload_id)
+    if next.startswith("/") and not next.startswith("//"):
+        return back(next)
     return back(f"/scan?test={test_id}")
 
 

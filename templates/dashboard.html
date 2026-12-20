@@ -52,14 +52,19 @@
 </section>
 {% endif %}
 
+<div class="section-head"><h2>Latest sheets</h2><a href="/scan">View all →</a></div>
+{% include "_results_table.html" with context %}
+
 <div class="section-head"><h2>All mocks</h2></div>
 <div class="card table-wrap">
 <table>
   <thead><tr><th>Test</th><th class="hide-sm">Date</th><th class="right">Review</th><th class="right">Verify</th>
     <th class="right hide-sm">Approve</th><th class="right hide-sm">Approved</th><th class="right">Sent</th><th class="right hide-sm">Retake</th><th class="hide-sm"></th></tr></thead>
   <tbody>
+  {% set ns2 = namespace(empty=0) %}
   {% for tid, k in keys.items() %}
   {% set c = counts[tid] %}
+  {% if c.values()|sum == 0 and tid != current %}{% set ns2.empty = ns2.empty + 1 %}{% else %}
   <tr>
     <td><a href="/scan?test={{ tid }}"><strong>{{ k.title }}</strong></a></td>
     <td class="num muted hide-sm">{{ k.date }}</td>
@@ -68,13 +73,13 @@
     {% endfor %}
     <td class="right hide-sm"><a class="btn secondary sm" href="/reports?test={{ tid }}">Reports</a></td>
   </tr>
+  {% endif %}
   {% else %}
   <tr><td colspan="9" class="empty">No tests loaded yet. Run <code>tools/import_bank.py</code>.</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
+{% if ns2.empty %}<p class="muted small">{{ ns2.empty }} more mock{{ "s" if ns2.empty != 1 }} with no sheets yet.</p>{% endif %}
 
-<div class="section-head"><h2>Recent uploads</h2><a href="/scan">View all →</a></div>
-{% include "_results_table.html" with context %}
 {% endblock %}

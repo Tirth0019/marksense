@@ -313,6 +313,20 @@ class ApprovedFlowTest(unittest.TestCase):
         self.assertEqual([s["name"] for s in self.sent], ["Ava Lee"])      # Ben not approved, Cy opted out
         self.assertEqual([self.status(u) for u in ("u1", "u2", "u3")], ["Sent", "Verified", "Approved"])
 
+    def test_discard_straight_from_the_home_page(self):
+        support.make_result("mock_test_1", "u7", None, status="Needs review", flagged=("RC1",))
+        home = call(app.app, "GET", "/")
+        self.assertIn("/review/mock_test_1/u7/discard", home.text)
+        res = self.post("/review/mock_test_1/u7/discard", {"next": "/"})
+        self.assertEqual((res.status, res.location), (303, "/"))
+        self.assertEqual(self.status("u7"), "Retake photo")
+        self.assertNotIn("/review/mock_test_1/u7", call(app.app, "GET", "/").text)        # out of the way
+        scan = call(app.app, "GET", "/scan?test=mock_test_1").text
+        self.assertNotIn("/review/mock_test_1/u7", scan)
+        self.assertIn("1 discarded photo hidden", scan)
+        self.assertEqual(self.post("/review/mock_test_1/u1/discard", {"next": "//evil.com"}).location,
+                         "/scan?test=mock_test_1")                                          # only our pages
+
     def test_email_all_refused_when_mail_not_set_up(self):
         with mock.patch.object(settings, "SMTP_PASSWORD", ""):
             self.assertEqual(self.post("/reports/mock_test_1/send-all").status, 503)

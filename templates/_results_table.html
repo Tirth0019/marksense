@@ -15,7 +15,15 @@
         {% if r.error %}<span class="sub">{{ r.error }}</span>{% endif %}
         <span class="sub num show-sm">{{ r.created_at[5:16].replace("T", " ") }}</span></td>
     <td class="num muted hide-sm">{{ r.created_at[:16].replace("T", " ") }}</td>
-    <td class="right">{% if r.status != "Retake photo" %}<a class="btn secondary sm" href="/review/{{ r.test_id }}/{{ r.upload_id }}">{{ {"Needs review": "Fix", "Uploaded": "Check"}.get(r.status, "Open") }}</a>{% endif %}</td>
+    <td class="right"><div class="row-btns">
+      {% if r.status != "Retake photo" %}<a class="btn secondary sm" href="/review/{{ r.test_id }}/{{ r.upload_id }}">{{ {"Needs review": "Fix", "Uploaded": "Check"}.get(r.status, "Open") }}</a>{% endif %}
+      {% if r.status not in ("Sent", "Approved") and r.error != "discarded by tutor" %}
+      <form method="post" action="/review/{{ r.test_id }}/{{ r.upload_id }}/discard"
+            onsubmit="return confirm('Discard this photo? It is taken out of the mock. Upload it again if you need it.')">
+        <input type="hidden" name="next" value="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">
+        <button class="danger sm" title="Discard this photo">Discard</button>
+      </form>{% endif %}
+    </div></td>
   </tr>
   {% else %}
   <tr><td colspan="5" class="empty">No uploads yet.</td></tr>
@@ -23,3 +31,4 @@
   </tbody>
 </table>
 </div>
+{% if discarded is defined and discarded %}<p class="muted small">{{ discarded }} discarded photo{{ "s" if discarded != 1 }} hidden.</p>{% endif %}
