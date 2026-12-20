@@ -227,6 +227,14 @@ A typo in the value means `readonly`, never `active` and never a lock-out.
 - **Test mode is the default:** parents only receive mail after the admin login switches parent emails
   on in Settings (typed confirmation, audited). In test mode with no test address, nothing is sent at all.
 
+## Scaled scores (Mock 1 Reading only, from 20 Dec 2026)
+
+Client: Mock 1 Reading is reported on her raw -> scaled table, `report_engine/config/score_scaling.csv`
+(mock, section, correct, scaled /100; her points 35->100, 34->92, 33->86, 32->80, 31->75, 30->71, 28->64,
+25->55, 20->42, 15->30, straight lines between, 0->0). Every other mock and section stays % right. The
+report, email, bands, correction sheet and screens all use it (`load_scaling()` in generate_report.py,
+`marking.scaling()`). To scale another paper, add its rows; to stop, delete them. Reports rebuild themselves.
+
 ## Reports are built per student (from 20 Dec 2026)
 
 Client: a student's report is built as soon as **their** sheet is checked and has its Writing mark. A sheet

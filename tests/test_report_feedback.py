@@ -118,6 +118,7 @@ class ReportTextTest(unittest.TestCase):
         # Zara (120103): the last five Reading questions left blank
         cls.rows = sample_rows(blank={("120103", "Reading Comprehension", q) for q in range(31, 36)})
         cls.inp = eng.load_inputs("Mock 1", cls.rows, str(REAL / "banks"), str(REAL / "config"))
+        cls.inp["scaling"] = {}   # her sample's numbers predate the Mock 1 Reading scale
         cls.zara = eng.analyse("120103", cls.inp)
         cls.ethan = eng.analyse("120106", cls.inp)
         cls.zara_text = printed_text("120103", cls.rows)

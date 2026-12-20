@@ -212,7 +212,18 @@ def load_inputs(mock, responses, banks_dir, config_dir):
         cutoffs=sorted(read_csv(os.path.join(config_dir, 'school_cutoffs.csv')), key=lambda r: -float(r['min_total'])),
         schools=_cutoffs.load_schools(config_dir),
         redo=load_redo_links(config_dir, mock),
+        scaling=load_scaling(config_dir, mock),
     )
+
+
+def load_scaling(config_dir, mock):
+    """{section: {number right: scaled /100}} for this mock, from config/score_scaling.csv (optional).
+    Client, 20 Dec 2026: Mock 1 Reading only; every other mock and section stays % right."""
+    out = collections.defaultdict(dict)
+    for r in read_optional(os.path.join(config_dir, 'score_scaling.csv')):
+        if r['mock'] == mock:
+            out[r['section']][int(r['correct'])] = float(r['scaled'])
+    return dict(out)
 
 
 def mark_sheet(student, bank):
@@ -225,11 +236,20 @@ def mark_sheet(student, bank):
     return out
 
 
-def section_scores(rows, sections, writing):
+def section_scores(rows, sections, writing, scaling=None):
+    """Score /100 per section: % right, or the centre's scaled score where config/score_scaling.csv
+    has a table for this mock and section (raw number right -> scaled /100)."""
     sc = {}
     for sec, _ in sections:
         s_rows = [x for x in rows if x['section'] == sec]
-        sc[sec] = 100 * sum(x['res'] == 'right' for x in s_rows) / len(s_rows)
+        right = sum(x['res'] == 'right' for x in s_rows)
+        table = (scaling or {}).get(sec)
+        if table:
+            if right not in table:
+                raise ValueError(f'config/score_scaling.csv has no scaled score for {right} right in {sec}')
+            sc[sec] = table[right]
+        else:
+            sc[sec] = 100 * right / len(s_rows)
     sc['Writing'] = writing
     return sc
 
@@ -282,7 +302,7 @@ def analyse(student_id, inp):
     rows = mark_sheet(me, bank)
     if me['writing'] is None:
         raise ValueError(f'{me["name"]} ({student_id}) has no Writing mark: a report needs it')
-    scores = section_scores(rows, sections, me['writing'])
+    scores = section_scores(rows, sections, me['writing'], inp.get('scaling'))
     total = sum(scores.values())
     max_total = 100 * (len(sections) + 1)
 
@@ -290,7 +310,8 @@ def analyse(student_id, inp):
     show_class = SHOW_CLASS and len(students) >= MIN_CLASS
     class_avg, class_total = {}, None
     if show_class:
-        all_scores = [section_scores(everyone[sid], sections, s['writing']) for sid, s in students.items()]
+        all_scores = [section_scores(everyone[sid], sections, s['writing'], inp.get('scaling'))
+                      for sid, s in students.items()]
         for sec in scores:
             class_avg[sec] = sum(a[sec] for a in all_scores) / len(all_scores)
         class_total = sum(class_avg.values())
