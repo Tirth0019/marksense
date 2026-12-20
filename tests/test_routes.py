@@ -327,6 +327,18 @@ class ApprovedFlowTest(unittest.TestCase):
         self.assertEqual(self.post("/review/mock_test_1/u1/discard", {"next": "//evil.com"}).location,
                          "/scan?test=mock_test_1")                                          # only our pages
 
+    def test_bulk_discard_skips_approved_and_sent(self):
+        support.make_result("mock_test_1", "u7", None, status="Needs review", flagged=("RC1",))
+        support.make_result("mock_test_1", "u8", "202", status="Retake photo")
+        support.make_result("mock_test_1", "u9", "203", status="Approved", writing=60)
+        self.assertIn('action="/discard-many"', call(app.app, "GET", "/").text)
+        res = call(app.app, "POST", "/discard-many",
+                   [("ids", "mock_test_1/u7"), ("ids", "mock_test_1/u8"), ("ids", "mock_test_1/u9"),
+                    ("ids", "mock_test_1/nope"), ("next", "/scan?test=mock_test_1")])
+        self.assertEqual((res.status, res.location), (303, "/scan?test=mock_test_1"))
+        self.assertEqual([self.status(u) for u in ("u7", "u8", "u9")], ["Retake photo", "Retake photo", "Approved"])
+        self.assertEqual(storage.load_result("mock_test_1", "u8")["error"], "discarded by tutor")
+
     def test_email_all_refused_when_mail_not_set_up(self):
         with mock.patch.object(settings, "SMTP_PASSWORD", ""):
             self.assertEqual(self.post("/reports/mock_test_1/send-all").status, 503)

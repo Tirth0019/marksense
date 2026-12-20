@@ -1,12 +1,25 @@
 {% set rows = results if results is defined else recent %}
 {% set people = students if students is defined else {} %}
+{% set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') %}
+{% set ns_b = namespace(any=false) %}
+{% for r in rows %}{% if r.status not in ("Sent", "Approved") %}{% set ns_b.any = true %}{% endif %}{% endfor %}
+{% if ns_b.any %}
+<form id="bulk-discard" method="post" action="/discard-many" class="bulk-bar" data-bulk
+      onsubmit="return confirm('Discard the ticked photos? They are taken out of the mock. Upload again if you need one.')">
+  <input type="hidden" name="next" value="{{ here }}">
+  <label class="bulk-all"><input type="checkbox" data-bulk-all> Select all</label>
+  <button class="danger sm" data-bulk-btn>Discard selected</button>
+  <span class="muted small">Approved and sent sheets can't be discarded.</span>
+</form>
+{% endif %}
 <div class="card table-wrap">
 <table>
-  <thead><tr><th>Student</th><th class="hide-sm">Test</th><th>Status</th><th class="hide-sm">Uploaded</th><th></th></tr></thead>
+  <thead><tr>{% if ns_b.any %}<th class="tick"><span class="sr-only">Select</span></th>{% endif %}<th>Student</th><th class="hide-sm">Test</th><th>Status</th><th class="hide-sm">Uploaded</th><th></th></tr></thead>
   <tbody>
   {% for r in rows %}
   {% set p = people.get(r.student_id) if r.student_id else none %}
   <tr>
+    {% if ns_b.any %}<td class="tick">{% if r.status not in ("Sent", "Approved") %}<input type="checkbox" name="ids" value="{{ r.test_id }}/{{ r.upload_id }}" form="bulk-discard" aria-label="Select this sheet">{% endif %}</td>{% endif %}
     <td>{% if p %}{{ p.name }}<span class="sub num">{{ r.student_id }}</span>
         {% elif r.student_id %}<span class="num">{{ r.student_id }}</span><span class="sub">Not on list</span>
         {% else %}<span class="muted">Unknown</span>{% endif %}</td>
@@ -20,13 +33,13 @@
       {% if r.status not in ("Sent", "Approved") and r.error != "discarded by tutor" %}
       <form method="post" action="/review/{{ r.test_id }}/{{ r.upload_id }}/discard"
             onsubmit="return confirm('Discard this photo? It is taken out of the mock. Upload it again if you need it.')">
-        <input type="hidden" name="next" value="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">
+        <input type="hidden" name="next" value="{{ here }}">
         <button class="danger sm" title="Discard this photo">Discard</button>
       </form>{% endif %}
     </div></td>
   </tr>
   {% else %}
-  <tr><td colspan="5" class="empty">No uploads yet.</td></tr>
+  <tr><td colspan="6" class="empty">No uploads yet.</td></tr>
   {% endfor %}
   </tbody>
 </table>

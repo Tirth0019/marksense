@@ -500,3 +500,10 @@ ul.plain-list li:last-child { border-bottom: 0; }
 /* row actions: Fix + Discard side by side */
 .row-btns { display: flex; gap: .4rem; justify-content: flex-end; align-items: center; }
 .row-btns form { margin: 0; }
+
+/* bulk discard */
+.bulk-bar { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin: 0 0 .5rem; }
+.bulk-all { display: inline-flex; align-items: center; gap: .4rem; font-size: .875rem; cursor: pointer; }
+th.tick, td.tick { width: 2.25rem; padding-right: 0; }
+td.tick input, .bulk-all input { width: 18px; height: 18px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

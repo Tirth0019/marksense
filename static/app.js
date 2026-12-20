@@ -24,6 +24,22 @@
     });
   }
 
+  // 2b. Bulk discard: "Select all" ticks every row; the button shows how many are ticked.
+  var bulk = document.querySelector("form[data-bulk]");
+  if (bulk) {
+    var boxes = document.querySelectorAll('input[name=ids][form="bulk-discard"]');
+    var all = bulk.querySelector("[data-bulk-all]"), bbtn = bulk.querySelector("[data-bulk-btn]");
+    var sync = function () {
+      var n = 0; boxes.forEach(function (b) { if (b.checked) n++; });
+      bbtn.textContent = n ? "Discard selected (" + n + ")" : "Discard selected";
+      bbtn.disabled = !n;
+      all.checked = n > 0 && n === boxes.length;
+    };
+    all.addEventListener("change", function () { boxes.forEach(function (b) { b.checked = all.checked; }); sync(); });
+    boxes.forEach(function (b) { b.addEventListener("change", sync); });
+    sync();
+  }
+
   // 3. Photo upload: shrink on the phone (the server shrinks to the same size anyway),
   //    then upload with a progress bar. Any failure falls back to the original file.
   var form = document.querySelector("form[data-upload]");

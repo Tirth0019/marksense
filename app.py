@@ -491,6 +491,26 @@ def review_discard(request: Request, test_id: str, upload_id: str, next: str = F
     return back(f"/scan?test={test_id}")
 
 
+@app.post("/discard-many")
+def discard_many(request: Request, ids: list[str] = Form([]), next: str = Form("")):
+    """Bulk discard: ticked rows on the home page or Scan list. Approved and Sent sheets are skipped."""
+    done = 0
+    for item in ids:
+        test_id, _, upload_id = item.partition("/")
+        try:
+            r = storage.load_result(test_id, upload_id)
+        except (FileNotFoundError, ValueError, KeyError, OSError):
+            continue
+        if r["status"] in ("Sent", "Approved") or r.get("error") == "discarded by tutor":
+            continue
+        r["status"] = "Retake photo"
+        r["error"] = "discarded by tutor"
+        storage.save_result(r)
+        audit(request, "discard", test=test_id, upload=upload_id)
+        done += 1
+    return back(next if next.startswith("/") and not next.startswith("//") else "/")
+
+
 # ---------------------------------------------------------------- students
 @app.get("/students", response_class=HTMLResponse)
 def students(request: Request):
