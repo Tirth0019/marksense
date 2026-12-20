@@ -82,6 +82,7 @@ class HerSampleThroughTheEngineTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.inp = eng.load_inputs("Mock 1", str(SAMPLE), str(REAL_BANKS), str(REAL / "config"))
+        cls.inp["scaling"] = {}   # her sample PDFs predate the Mock 1 Reading scale (test_score_scaling.py)
         cls.a = {sid: eng.analyse(sid, cls.inp) for sid in cls.inp["students"]}
 
     def test_section_scores_and_correct_counts(self):
@@ -124,7 +125,7 @@ class HerSampleThroughTheEngineTest(unittest.TestCase):
     def test_marksense_scores_the_same_sheets_the_same(self):
         """The web app's own marking (screen, correction sheet) agrees with her engine."""
         for sid, a in self.a.items():
-            with self.subTest(sid):
+            with self.subTest(sid), mock.patch.object(marking, "scaling", lambda key: {}):
                 result = support.set_writing({"questions": {q: {"answer": v, "flagged": False}
                                                             for q, v in _answers(a).items()}, "overrides": {}},
                                              a["scores"]["Writing"])

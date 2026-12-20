@@ -80,8 +80,19 @@ def _skill_row(skill: str, correct: int, total: int) -> dict:
             "weak": level == "Needs focus", "strong": level == "Strong"}
 
 
+def scaling(key: dict) -> dict:
+    """The centre's raw -> scaled tables for this mock (config/score_scaling.csv), the same ones
+    the parent report uses, so screens and reports always agree."""
+    from report_engine import generate_report
+    try:
+        return generate_report.load_scaling(str(settings.ENGINE_CONFIG_DIR), key.get("title", ""))
+    except (OSError, KeyError, ValueError):
+        return {}
+
+
 def score(result: dict, key: dict) -> dict:
     answers = final_answers(result)
+    tables = scaling(key)
     sections = {}
     skills = defaultdict(lambda: [0, 0])  # skill -> [correct, total]
     total = 0.0
@@ -101,7 +112,11 @@ def score(result: dict, key: dict) -> dict:
             for bucket in (skills, sec_skills):
                 bucket[item["skill"]][0] += ok
                 bucket[item["skill"]][1] += 1
-        scaled = round(correct / len(items) * sec["marks"], 1)
+        table = tables.get(sec["label"])
+        if table and correct in table:   # Mock 1 Reading: the centre's scale, not % right
+            scaled = round(table[correct] / 100 * sec["marks"], 1)
+        else:
+            scaled = round(correct / len(items) * sec["marks"], 1)
         rows = sorted((_skill_row(s, c, t) for s, (c, t) in sec_skills.items()),
                       key=lambda r: (r["pct"], r["skill"]))
         weak = [r for r in rows if r["weak"]]
