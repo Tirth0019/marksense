@@ -4,6 +4,7 @@
 <div class="page-head">
   <div><h1>Reports</h1><p>Checked sheets appear here. Enter the Writing marks, open each report and read it, approve it, then email the approved ones.</p></div>
   {% set built = build and build.state == "ready" %}
+  {% set built_ids = build.manifest.students if built and build.manifest else [] %}
   {% if test and rows %}
   <div class="row-actions head-actions">
     {% if built %}<a class="btn secondary" href="/reports/{{ test }}/download.zip">Download all (ZIP)</a>
@@ -37,16 +38,18 @@
 <div class="card build {{ build.state }}" role="status">
   {% if build.state == "ready" %}
   <div><strong>Parent reports built</strong> for {{ build.manifest.class_size }} student{{ "s" if build.manifest.class_size != 1 }}
-    <span class="muted">· {{ build.manifest.built_at[:16].replace("T", " ") }} UTC · class averages from all of them</span></div>
+    <span class="muted">· {{ build.manifest.built_at[:16].replace("T", " ") }} UTC</span>
+    {% if build.skipped %}<div class="small">Not in the reports yet (the others are not affected):</div>
+    <ul class="small">{% for p in build.skipped %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}</div>
   {% elif build.state == "building" %}
   <div><strong>Building parent reports…</strong> <span class="muted">About a second per student. Refresh in a minute.</span></div>
   {% elif build.state == "waiting" %}
-  <div><strong>Parent reports are built for the whole mock at once</strong>, when every sheet is checked and has its Writing mark.
+  <div><strong>No report can be built yet.</strong> Each student's report is built as soon as their sheet is checked and has its Writing mark.
     <ul class="small">{% for p in build.problems %}<li>{{ p }}</li>{% endfor %}</ul></div>
   {% elif build.state == "failed" %}
   <div><strong>Building the reports failed.</strong> <span class="err">{{ build.error }}</span></div>
   {% else %}
-  <div><strong>Parent reports are out of date.</strong> <span class="muted">A sheet or Writing mark changed since they were built.</span></div>
+  <div><strong>Parent reports are being updated.</strong> <span class="muted">A sheet or Writing mark changed. Refresh in a minute.</span></div>
   {% endif %}
   <div class="row-actions">
     {% if build.state not in ("waiting", "building") %}
@@ -78,19 +81,20 @@
         <a class="small" href="/reports/{{ r.test_id }}/writing">or upload report</a>{% endif %}</td>
     {% endif %}
     <td class="right"><div class="row-actions">
-      {% if built %}<a class="btn secondary sm" href="{{ base }}/pdf" target="_blank">Report</a>
-      {% else %}<button class="sm secondary" disabled title="Built once every sheet is checked and has its Writing mark">Report</button>{% endif %}
+      {% set mine = r.student_id in built_ids %}
+      {% if mine %}<a class="btn secondary sm" href="{{ base }}/pdf" target="_blank">Report</a>
+      {% else %}<button class="sm secondary" disabled title="Built once this sheet is checked and has its Writing mark">Report</button>{% endif %}
       <a class="btn secondary sm" href="{{ base }}/corrections.pdf" target="_blank">Corrections</a>
       <a class="btn secondary sm hide-sm" href="{{ base }}/email" target="_blank" title="The email parents will receive">Email</a>
       {% if r.status == "Verified" %}
       <form method="post" action="{{ base }}/approve"><button class="sm" {% if r.writing_mark is none and settings.WRITING %}disabled title="Enter the Writing mark first"{% endif %}>Approve</button></form>
       {% elif r.status == "Approved" %}
       <form method="post" action="{{ base }}/approve"><input type="hidden" name="undo" value="1"><button class="sm secondary">Undo</button></form>
-      <form method="post" action="{{ base }}/send"><button class="sm" {% if not mail_ok or not built %}disabled title="{{ 'Email is not set up yet' if not mail_ok else 'Available once the reports are built' }}"{% endif %}>Send</button></form>
+      <form method="post" action="{{ base }}/send"><button class="sm" {% if not mail_ok or not mine %}disabled title="{{ 'Email is not set up yet' if not mail_ok else 'Available once this report is built' }}"{% endif %}>Send</button></form>
       {% else %}
       <form method="post" action="{{ base }}/send"
             onsubmit='return confirm({{ ("Send this report to " ~ (s.name or "this student") ~ "'s parents again?")|tojson }})'>
-        <button class="sm secondary" {% if not mail_ok or not built %}disabled{% endif %}>Resend</button></form>
+        <button class="sm secondary" {% if not mail_ok or not mine %}disabled{% endif %}>Resend</button></form>
       {% endif %}
     </div></td>
   </tr>

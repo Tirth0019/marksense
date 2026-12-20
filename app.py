@@ -803,7 +803,7 @@ UNAVAILABLE_STATUS = {"waiting": 409, "building": 503, "failed": 500}
 
 
 def _report_pdf(r: dict) -> Path:
-    """The student's parent report from the last build of the whole mock (never a stale one)."""
+    """The student's parent report from the latest build (never a stale one)."""
     if marking.needs_writing(r):
         raise HTTPException(409, "Enter the Writing mark first: a report is never built without it.")
     try:
@@ -1095,8 +1095,8 @@ def report_zip(request: Request, test_id: str):
     n = 0
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for r in storage.list_results(test_id):
-            if r["status"] not in PREVIEWABLE:
-                continue
+            if r["status"] not in PREVIEWABLE or not (built / f"{r['student_id']}.pdf").exists():
+                continue   # not built yet: its sheet or Writing mark isn't ready
             who = _safe_name(f"{students.get(r['student_id'], {}).get('name', 'Unknown')} ({r['student_id']})")
             z.write(built / f"{r['student_id']}.pdf", f"{who} - {key['title']} Progress Report.pdf")
             z.write(_corrections_pdf(r), f"{who} - {key['title']} corrections.pdf")
