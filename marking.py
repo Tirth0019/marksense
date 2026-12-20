@@ -7,6 +7,7 @@ from collections import defaultdict
 
 import settings
 import storage
+import writing_import
 from report_engine import rules  # the skill levels: one source for the report and the web pages
 
 # Statuses whose sheet has been checked by a person (scores count for progress).
@@ -39,6 +40,9 @@ def writing_criteria(result: dict) -> dict[str, float]:
 def writing_mark(result: dict) -> float | None:
     """The Writing mark out of 100. With a rubric it is the sum of the criteria, and only once every
     criterion has a mark: a report is never built from part of a Writing mark."""
+    imported = writing_import.for_result(result)
+    if imported:                                   # Mock 1: the client's own Writing report
+        return float(imported["score"])
     rubric = writing_rubric()
     if rubric:
         got = writing_criteria(result)
@@ -51,6 +55,8 @@ def writing_mark(result: dict) -> float | None:
 
 def missing_criteria(result: dict) -> list[str]:
     """Labels of the Writing criteria still without a mark."""
+    if writing_import.for_result(result):
+        return []
     got = writing_criteria(result)
     return [c["label"] for c in writing_rubric() if c["key"] not in got]
 

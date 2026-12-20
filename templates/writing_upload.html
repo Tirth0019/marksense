@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Writing reports{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p><a href="/reports?test={{ test }}" class="muted back">← Reports · {{ key.title }}</a></p>
+    <h1>Writing reports</h1>
+    <p>Upload the centre's Writing reports for {{ key.title }} (one Word or PDF file per student, from ChatGPT).
+      Each report's score becomes the student's Writing mark, and the report becomes the Writing pages of the parent report.</p></div>
+</div>
+{% set qp = request.query_params %}
+{% if qp.get("saved") %}<div class="notice ok" role="status">Saved {{ qp.get("saved") }} Writing report(s). The parent reports rebuild by themselves. <a href="/reports?test={{ test }}">Back to Reports →</a></div>{% endif %}
+{% if qp.get("removed") %}<div class="notice ok" role="status">Writing report removed. That student needs a Writing report or rubric marks again.</div>{% endif %}
+{% if error %}<div class="notice warn" role="alert">{{ error }}</div>{% endif %}
+{% if errors %}<div class="notice warn" role="alert"><strong>Nothing was saved.</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+
+{% if rows is not none %}
+<form method="post" action="/reports/{{ test }}/writing/save" class="card">
+  <input type="hidden" name="token" value="{{ token }}">
+  <div class="card-body">
+    <div><strong>Check what was found, then press Save.</strong>
+      <span class="muted small">Each file is matched to a student by the name in the report. Change the student if a match is wrong; choose "Don't save" to skip a file.</span></div>
+  </div>
+  <div class="table-wrap">
+  <table class="stack-sm">
+    <thead><tr><th>File</th><th>Student</th><th class="right">Writing</th><th>Found in the report</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+    {% set rep = row.rep %}
+    <tr>
+      <td><span class="small">{{ row.file }}</span>{% if rep and rep.name %}<br><span class="muted small">Name in report: {{ rep.name }}</span>{% endif %}</td>
+      <td>{% if row.error %}<span class="err small">Can't read: {{ row.error }}</span>
+        {% else %}
+        <select name="student_{{ row.i }}" aria-label="Student for {{ row.file }}" {% if not row.student_id or row.clash %}class="warn-input"{% endif %}>
+          <option value="">Don't save</option>
+          {% for sid, s in students|dictsort if sid in prefer %}<option value="{{ sid }}" {% if sid == row.student_id %}selected{% endif %}>{{ s.name }} ({{ sid }})</option>{% endfor %}
+          <optgroup label="No sheet in this mock yet">
+          {% for sid, s in students|dictsort if sid not in prefer %}<option value="{{ sid }}" {% if sid == row.student_id %}selected{% endif %}>{{ s.name }} ({{ sid }})</option>{% endfor %}
+          </optgroup>
+        </select>
+        {% if row.how and (not row.student_id or row.clash) %}<br><span class="err small">{{ row.how }}</span>
+        {% elif row.student_id in have %}<br><span class="muted small">Replaces the report saved earlier</span>{% endif %}
+        {% endif %}</td>
+      <td class="right">{% if rep %}<strong>{{ '%g'|format(rep.score) }}</strong><span class="muted">/100</span>{% if rep.band %}<br><span class="tag">{{ rep.band }}</span>{% endif %}{% endif %}</td>
+      <td class="small">{% if rep %}
+        {{ rep.criteria|length }} rubric marks · {{ rep.lines|length }} line-by-line · {{ rep.working|length }} strengths · {{ rep.targets|length }} targets
+        {% if not rep.priority %}<br><span class="err">No #1 priority found</span>{% endif %}
+        {% if not rep.summary %}<br><span class="err">No summary found</span>{% endif %}
+        {% for w in rep.warnings %}<br><span class="err">{{ w }}</span>{% endfor %}
+        {% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="card-body"><div class="form-foot"><button type="submit">Save</button> <a class="btn secondary" href="/reports/{{ test }}/writing">Cancel</a></div></div>
+</form>
+{% else %}
+<form method="post" enctype="multipart/form-data" class="card form-narrow">
+  <div class="card-body">
+    <label>Writing reports
+      <input type="file" name="files" multiple required accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+      <span class="hint">Select all the files at once (Word .docx or PDF, up to {{ max_mb }} MB each). You check the matches before anything is saved.</span>
+    </label>
+    <div class="form-foot"><button type="submit">Upload and check</button> <a class="btn secondary" href="/reports?test={{ test }}">Cancel</a></div>
+  </div>
+</form>
+{% endif %}
+
+<h2 class="small muted" style="margin-top:1.5rem">Saved for {{ key.title }}</h2>
+<div class="card table-wrap">
+<table class="stack-sm">
+  <thead><tr><th>Student</th><th class="right">Writing</th><th>File</th><th></th></tr></thead>
+  <tbody>
+  {% for sid, rep in have.items() %}
+  <tr>
+    <td>{{ students[sid].name if sid in students else sid }}{% if sid not in sheets %}<br><span class="muted small">No sheet uploaded yet</span>{% endif %}</td>
+    <td class="right"><strong>{{ '%g'|format(rep.score) }}</strong><span class="muted">/100</span></td>
+    <td class="small"><a href="/reports/{{ test }}/writing/{{ sid }}/original">{{ rep.source_file }}</a></td>
+    <td class="right">{% if sheets.get(sid) and sheets[sid].status == "Sent" %}<span class="muted small">Emailed</span>{% else %}
+      <form method="post" action="/reports/{{ test }}/writing/{{ sid }}/remove" onsubmit="return confirm('Remove this Writing report?')"><button class="sm secondary">Remove</button></form>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4" class="empty">None yet. Students without one use the Writing rubric on their check page.</td></tr>
+  {% endfor %}
+  {% set missing = [] %}{% for sid in sheets if sid not in have %}{% set _ = missing.append(sid) %}{% endfor %}
+  </tbody>
+</table>
+</div>
+{% if missing and have %}<p class="small muted">Still without a Writing report: {% for sid in missing %}{{ students[sid].name if sid in students else sid }}{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+{% endblock %}

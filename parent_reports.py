@@ -25,6 +25,7 @@ from datetime import date
 import marking
 import settings
 import storage
+import writing_import
 
 log = logging.getLogger("marksense.reports")
 
@@ -112,7 +113,8 @@ def problems(test_id: str, students: dict | None = None) -> list[str]:
     no_writing = [who(r) for r in rs if marking.writing_mark(r) is None]
     if no_writing:
         n = len(marking.writing_rubric())
-        how = f": enter all {n} Writing marks on the sheet's check page" if n else ""
+        how = (f": enter all {n} Writing marks on the sheet's check page, or upload the Writing reports"
+               if n else ": enter the mark, or upload the Writing reports")
         out.append(f"Writing mark missing for {_names(no_writing)}{how}.")
     ids = [r.get("student_id") for r in rs]
     twice = sorted({who(r) for r in rs if ids.count(r.get("student_id")) > 1})
@@ -153,6 +155,11 @@ def export_rows(test_id: str) -> list[dict]:
         wr_id = f"WR-P{number if number != float('inf') else ''}"
         rows.append({**base, "section": "Writing", "question_id": wr_id,
                      "question": "", "response": f"{marking.writing_mark(r):g}"})
+        # Mock 1: the client's imported Writing report travels whole (and is in the fingerprint)
+        if (imported := writing_import.for_result(r)):
+            rows.append({**base, "section": writing_import.SECTION, "question_id": f"{wr_id}-report",
+                         "question": "report", "response": json.dumps(imported, sort_keys=True, ensure_ascii=False)})
+            continue
         # The Writing card: one row per criterion, then the two comments (her engine reads these sections)
         marks = marking.writing_criteria(r)
         for c in marking.writing_rubric():

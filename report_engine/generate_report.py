@@ -35,6 +35,7 @@ The centre's rules (v1.1, December 2026 feedback):
 """
 import argparse
 import collections
+import json
 import csv
 import io
 import os
@@ -113,6 +114,7 @@ HEAD_SUB = '#C9D0E6'
 GOOD, MID, LOW, GREY = '#2E9E5B', '#C98A12', '#D9534F', '#B8BEC9'
 LEVEL_COL = {'Few questions': GREY, 'Strong': GOOD, 'Developing': MID, 'Needs focus': LOW}
 RUBRIC_SECTION, FEEDBACK_SECTION = 'Writing rubric', 'Writing feedback'
+REPORT_SECTION = 'Writing report'   # MarkSense: an imported Writing report (JSON), Mock 1 only
 
 
 def read_csv(path):
@@ -172,7 +174,8 @@ def load_inputs(mock, responses, banks_dir, config_dir):
         if r['mock'] != mock:
             continue
         s = students.setdefault(r['student_id'], {'name': r['student_name'], 'year': r['year_level'],
-                                                  'ans': {}, 'writing': None, 'rubric': {}, 'feedback': {}})
+                                                  'ans': {}, 'writing': None, 'rubric': {}, 'feedback': {},
+                                                  'writing_report': None})
         resp = str(r.get('response') or '').strip()
         if r['section'] == 'Writing':
             s['writing'] = float(resp) if resp else None
@@ -181,6 +184,8 @@ def load_inputs(mock, responses, banks_dir, config_dir):
                 s['rubric'][r['question']] = float(resp)
         elif r['section'] == FEEDBACK_SECTION:
             s['feedback'][r['question']] = resp
+        elif r['section'] == REPORT_SECTION:
+            s['writing_report'] = json.loads(resp) if resp else None
         else:
             s['ans'][r['question_id']] = resp.upper()
     no_writing = [f"{s['name']} ({sid})" for sid, s in students.items() if s['writing'] is None]
@@ -317,7 +322,12 @@ def analyse(student_id, inp):
                                     100 * sum(x['res'] == 'right' for x in allr) / max(1, len(allr)))
 
     writing_detail = None
-    if inp.get('rubric') and me.get('rubric'):
+    wr = me.get('writing_report')
+    if wr:   # imported report: its three areas stand in for the rubric everywhere else in the report
+        writing_detail = {'criteria': [(lab, mark, top) for lab, mark, top in wr['areas']],
+                          'strength': (wr.get('working') or [''])[0], 'next': wr.get('priority', ''),
+                          'report': wr}
+    elif inp.get('rubric') and me.get('rubric'):
         writing_detail = {'criteria': [(label, me['rubric'].get(key), top) for key, label, top in inp['rubric']],
                           'strength': me['feedback'].get('strength', ''), 'next': me['feedback'].get('next', '')}
     elif me.get('feedback'):

@@ -34,6 +34,7 @@ import image_io
 import mailer
 import make_sheet
 import marking
+import writing_import
 import omr_reader
 import parent_reports
 import settings
@@ -414,7 +415,8 @@ def review(request: Request, test_id: str, upload_id: str, error: str | None = N
               for st in ("ok", "blank", "multiple", "unclear", "changed")}
     return render(request, "review.html", r=r, grid=grid, counts=counts, error=error,
                   writing=marking.writing_mark(r), rubric=marking.writing_rubric(),
-                  criteria=marking.writing_criteria(r), students=storage.load_students())
+                  criteria=marking.writing_criteria(r), students=storage.load_students(),
+                  imported=writing_import.for_result(r))
 
 
 @app.post("/review/{test_id}/{upload_id}")
@@ -787,12 +789,14 @@ def reports(request: Request, test: str | None = None):
     rows.sort(key=lambda r: (order[r["status"]], r.get("student_id") or ""))
     for r in rows:
         r["writing_mark"] = marking.writing_mark(r)
+        r["writing_report"] = bool(writing_import.for_result(r))
     n = {st: sum(r["status"] == st for r in rows) for st in PREVIEWABLE}
     n["approvable"] = sum(r["status"] == "Verified" and not marking.needs_writing(r) for r in rows)
     n["to_verify"] = sum(r["status"] in ("Needs review", "Uploaded") for r in results)
     build = parent_reports.kick(test) if test in keys else None
     return render(request, "reports.html", keys=keys, test=test, rows=rows, n=n, build=build,
-                  students=storage.load_students(), mail_ok=settings.mail_configured())
+                  students=storage.load_students(), mail_ok=settings.mail_configured(),
+                  n_writing=len(writing_import.all_for(test)) if test in keys else 0)
 
 
 UNAVAILABLE_STATUS = {"waiting": 409, "building": 503, "failed": 500}
@@ -816,6 +820,162 @@ def report_build(request: Request, test_id: str):
     st = parent_reports.kick(test_id, force=True)
     audit(request, "build-reports", test=test_id, state=st["state"])
     return back(f"/reports?test={test_id}")
+
+
+# ---------------------------------------------------------------- imported Writing reports
+def _writing_changed(request: Request, test_id: str, student_id: str) -> list[str]:
+    """After a Writing report is saved or removed: an approved sheet needs approving again.
+    Returns the problems (a sheet already Sent can't change without a resend)."""
+    out = []
+    for r in storage.list_results(test_id):
+        if r.get("student_id") != student_id:
+            continue
+        if r["status"] == "Approved":
+            r["status"] = "Verified"
+            _drop(r, "approved")
+            storage.save_result(r)
+    return out
+
+
+def _sent(test_id: str, student_id: str) -> bool:
+    return any(r.get("student_id") == student_id and r["status"] == "Sent" for r in storage.list_results(test_id))
+
+
+def _writing_page(request: Request, test_id: str, status: int = 200, **ctx) -> HTMLResponse:
+    key = storage.load_keys().get(test_id)
+    if not key:
+        raise HTTPException(404)
+    students = storage.load_students()
+    sheets = {r.get("student_id"): r for r in storage.list_results(test_id) if r.get("student_id")}
+    have = writing_import.all_for(test_id)
+    ctx.setdefault("rows", None)
+    return render_status(request, "writing_upload.html", status, test=test_id, key=key, students=students,
+                         sheets=sheets, have=have, max_mb=writing_import.MAX_FILE_BYTES // 2**20, **ctx)
+
+
+@app.get("/reports/{test_id}/writing", response_class=HTMLResponse)
+def writing_reports(request: Request, test_id: str):
+    return _writing_page(request, test_id)
+
+
+@app.post("/reports/{test_id}/writing", response_class=HTMLResponse)
+def writing_upload(request: Request, test_id: str, files: list[UploadFile] = File(...)):
+    """Read every uploaded report and show what was found. Nothing is saved until Save."""
+    if test_id not in storage.load_keys():
+        raise HTTPException(404)
+    got = []
+    for f in files[:80]:
+        if not f.filename:
+            continue
+        got.append((f.filename, f.file.read(writing_import.MAX_FILE_BYTES + 1)))
+    if not got:
+        return _writing_page(request, test_id, 400, error="Choose one or more Word (.docx) or PDF files.")
+    students = storage.load_students()
+    prefer = {r.get("student_id") for r in storage.list_results(test_id)}
+    token, rows = writing_import.stage(test_id, got, students, prefer)
+    taken = {}
+    for row in rows:   # two files for one student: the tutor must choose
+        if row["student_id"]:
+            taken.setdefault(row["student_id"], []).append(row["i"])
+    for row in rows:
+        if row["student_id"] and len(taken[row["student_id"]]) > 1:
+            row["how"] = "two files matched this student: choose"
+            row["clash"] = True
+    audit(request, "writing-upload", test=test_id, files=len(rows))
+    return _writing_page(request, test_id, rows=rows, token=token, prefer=prefer)
+
+
+@app.post("/reports/{test_id}/writing/save")
+async def writing_save(request: Request, test_id: str):
+    form = await request.form()
+    token = form.get("token") or ""
+    found = writing_import.pending(test_id, token)
+    if not found:
+        return _writing_page(request, test_id, 400, error="That upload has expired. Upload the files again.")
+    rows, d = found
+    students = storage.load_students()
+    picks, errors = {}, []
+    for row in rows:
+        sid = (form.get(f"student_{row['i']}") or "").strip()
+        if not sid or row["error"] or not row["rep"]:
+            continue
+        if sid not in students:
+            errors.append(f"{row['file']}: {sid} is not on the student list.")
+        elif sid in picks:
+            errors.append(f"{students[sid]['name']} is chosen for two files ({rows[picks[sid]]['file']} and {row['file']}).")
+        elif _sent(test_id, sid):
+            errors.append(f"{students[sid]['name']}: the report was already emailed, so its Writing can't change here.")
+        else:
+            picks[sid] = row["i"]
+    if errors:
+        for row in rows:
+            row["student_id"] = form.get(f"student_{row['i']}") or None
+        return _writing_page(request, test_id, 400, rows=rows, token=token, errors=errors,
+                             prefer={r.get("student_id") for r in storage.list_results(test_id)})
+    for sid, i in picks.items():
+        row = rows[i]
+        writing_import.save(test_id, sid, row["rep"], row["file"], (d / f"{i}.bin").read_bytes())
+        _writing_changed(request, test_id, sid)
+        audit(request, "writing-report", test=test_id, student=sid, file=row["file"], score=row["rep"]["score"])
+    writing_import.drop_pending(test_id, token)
+    parent_reports.kick(test_id)
+    return back(f"/reports/{test_id}/writing?saved={len(picks)}")
+
+
+@app.post("/reports/{test_id}/writing/{student_id}/remove")
+def writing_remove(request: Request, test_id: str, student_id: str):
+    if _sent(test_id, student_id):
+        raise HTTPException(409, "Already emailed")
+    try:
+        if writing_import.remove(test_id, student_id):
+            _writing_changed(request, test_id, student_id)
+            audit(request, "writing-report-remove", test=test_id, student=student_id)
+            parent_reports.kick(test_id)
+    except ValueError:
+        raise HTTPException(404)
+    nxt = request.query_params.get("next") or ""
+    return back(nxt if nxt.startswith("/review/") else f"/reports/{test_id}/writing?removed=1")
+
+
+@app.get("/reports/{test_id}/writing/{student_id}/original")
+def writing_original(test_id: str, student_id: str):
+    try:
+        p = writing_import.original(test_id, student_id)
+    except ValueError:
+        raise HTTPException(404)
+    if not p:
+        raise HTTPException(404)
+    rep = writing_import.load(test_id, student_id) or {}
+    name = re.sub(r'[^\w .()-]', "_", rep.get("source_file") or p.name)
+    return FileResponse(p, filename=name, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/review/{test_id}/{upload_id}/writing-report")
+def review_writing_report(request: Request, test_id: str, upload_id: str, file: UploadFile = File(...)):
+    """One student's Writing report, from the sheet's check page (the sheet decides the student)."""
+    from urllib.parse import quote_plus
+    r = storage.load_result(test_id, upload_id)
+    url = f"/review/{test_id}/{upload_id}"
+    if r["status"] == "Sent":
+        raise HTTPException(409, "Already sent")
+    sid = r.get("student_id")
+    students = storage.load_students()
+    if sid not in students:
+        return back(url + "?error=" + quote_plus("Set the student ID first, then upload the Writing report.") + "#writing")
+    data = file.file.read(writing_import.MAX_FILE_BYTES + 1)
+    try:
+        if len(data) > writing_import.MAX_FILE_BYTES:
+            raise ValueError("larger than 15 MB")
+        rep = writing_import.parse_file(file.filename or "", data)
+    except Exception as e:   # noqa: BLE001
+        return back(url + "?error=" + quote_plus(f"Could not read {file.filename}: {e}") + "#writing")
+    who, _ = writing_import.match(writing_import.names_in(rep, file.filename or ""), {sid: students[sid]})
+    writing_import.save(test_id, sid, rep, file.filename or "report", data)
+    _writing_changed(request, test_id, sid)
+    audit(request, "writing-report", test=test_id, student=sid, file=file.filename, score=rep["score"])
+    parent_reports.kick(test_id)
+    note = "" if who else f"Note: the report names {rep.get('name') or '?'}, not {students[sid]['name']}. Check it is the right file."
+    return back(url + ("?error=" + quote_plus(note) if note else "") + "#writing")
 
 
 @app.get("/reports/{test_id}/responses.csv")

@@ -24,8 +24,8 @@ from reportlab.lib.colors import HexColor, white
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import (CondPageBreak, Flowable, Image, KeepTogether, Paragraph, SimpleDocTemplate,
-                                Spacer, Table, TableStyle)
+from reportlab.platypus import (CondPageBreak, Flowable, Image, KeepInFrame, KeepTogether, PageBreak, Paragraph,
+                                SimpleDocTemplate, Spacer, Table, TableStyle)
 
 try:
     from report_engine import cutoffs as cut
@@ -163,6 +163,12 @@ def plan(a, inp, focus):
         tasks.append((f['label'], f['task'] or p.get('default', '')))
     if not focus and p.get('default'):
         tasks.append(('Practice paper', p['default']))
+    wr = (a.get('writing_detail') or {}).get('report')
+    if wr and (wr.get('challenge') or wr.get('priority')):   # Mock 1: "what to do next" from the Writing report
+        body = wr.get('challenge') or wr['priority']
+        if wr.get('challenge') and wr.get('priority'):
+            body += f" Keep the #1 writing priority in mind: {wr['priority'][0].lower() + wr['priority'][1:]}"
+        tasks.append(('Writing', body))
     return [t for t in tasks if t[1]]
 
 
@@ -714,8 +720,10 @@ def story(a, inp):
     for sec, _ in inp['sections']:
         out += section_block(a, inp, sec, ar)
 
-    # ---- 5. Writing rubric
-    out += writing_section(a, inp)
+    # ---- 5. Writing rubric card (an imported Writing report gets its own two pages, before the closing)
+    imported = (a.get('writing_detail') or {}).get('report')
+    if not imported:
+        out += writing_section(a, inp)
 
     # ---- 6. easy / medium / hard
     diff_rows = [[Paragraph('', st()), *[Paragraph(x, st(8.5, FAINT, font=B(), align=TA_RIGHT)) for x in ('EASY', 'MEDIUM', 'HARD')]]]
@@ -768,7 +776,11 @@ def story(a, inp):
     else:
         out += [KeepTogether(block), Spacer(1, 10)]
 
-    # ---- 8. weekly plan: one task per priority, same order
+    # ---- 8a. Mock 1: the client's Writing report, two whole pages, before the plan
+    if imported:
+        out += writing_report_pages(a, inp)
+
+    # ---- 8. weekly plan: one task per priority, same order (+ the Writing task for an imported report)
     tasks = plan(a, inp, focus)
     if tasks:
         items = [[Number(n, filled=True), Paragraph(f"<b>{esc(t_)}.</b> {esc(body)}", st(12, INK, 16.5))]
@@ -965,3 +977,136 @@ def page_four(p, a, inp, draw_header=None, page=5):
             c.linkURL('https://' + val.replace('https://', ''), (MGf + 90, yy - 3, MGf + 300, yy + 11), relative=0)
         yy -= 22
     c.showPage()
+
+
+# ---------------------------------------------------------------- imported Writing report (Mock 1)
+PAGE_H = A4[1] - 40 - 48 - 6   # the frame height, less a little room
+
+
+def _box(content, bg, pad=12, width=W):
+    t = Table([[content]], colWidths=[width])
+    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), HexColor(bg)), ('LEFTPADDING', (0, 0), (-1, -1), pad),
+                           ('RIGHTPADDING', (0, 0), (-1, -1), pad), ('TOPPADDING', (0, 0), (-1, -1), pad - 2),
+                           ('BOTTOMPADDING', (0, 0), (-1, -1), pad - 1), ('ROUNDEDCORNERS', [6, 6, 6, 6])]))
+    return t
+
+
+def _q(t):
+    return '\u201c' + esc(t) + '\u201d'
+
+
+def _page(flow):
+    """One whole page: the content is shrunk (never split) so the Writing report is always 2 pages."""
+    return KeepInFrame(W, PAGE_H, flow, mode='shrink', vAlign='TOP')
+
+
+def writing_report_pages(a, inp):
+    """Two pages built from the client's imported Writing report (all its sections except the transcript
+    and the scanned pages)."""
+    r = a['writing_detail']['report']
+    first = esc(a['first'])
+    band = (r.get('band') or '').strip()
+    band = band[:1].upper() + band[1:]
+    body, small = st(10.5, INK, 14.2), st(9.6, MUTED, 12.8)
+
+    # ---------------- page 1: result, the three areas, the rubric with its evidence
+    p1 = [Label('Writing report'), Spacer(1, 6),
+          Paragraph(f"<b>{esc(inp['mock'])} · Communicating ideas in writing</b>"
+                    + (f" <font color='{MUTED}'>· {first}'s title: <i>{esc(r['title'])}</i></font>" if r.get('title') else ''),
+                    st(11, NAVY, 14)), Spacer(1, 8)]
+    ring = ScoreRing(r['score'], 100, size=96)
+    ring.hAlign = 'CENTER'
+    left = [ring, Spacer(1, 6), Paragraph(f"<b>{esc(band)}</b>", st(10.5, ORANGE_TXT, 13, align=TA_CENTER)),
+            Paragraph('Writing band', st(8.5, MUTED, 10, align=TA_CENTER))]
+    right = [Paragraph(esc(r.get('summary', '')), st(10.8, INK, 15))]
+    if r.get('prompt'):
+        right += [Spacer(1, 6), Paragraph(f"<b>Prompt:</b> {esc(r['prompt'])}", small)]
+    t = Table([[left, right]], colWidths=[130, W - 130])
+    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), HexColor(NAVY_SOFT)), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                           ('LEFTPADDING', (0, 0), (-1, -1), 12), ('RIGHTPADDING', (0, 0), (-1, -1), 12),
+                           ('TOPPADDING', (0, 0), (-1, -1), 10), ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
+                           ('ROUNDEDCORNERS', [6, 6, 6, 6])]))
+    p1 += [t, Spacer(1, 10)]
+
+    tw = (W - 16) / 3
+    tiles = []
+    for lab, mark, top in r['areas']:
+        tiles.append([Paragraph(esc(lab), st(9.5, MUTED, 12)),
+                      Paragraph(f"<b>{mark:g}</b><font size=10 color='{MUTED}'> / {top:g}</font>", st(17, NAVY, 20)),
+                      Spacer(1, 3), Bar(mark / top if top else 0, tw - 24, NAVY, 5)])
+    t = Table([tiles], colWidths=[tw + 16 / 3] * len(tiles))
+    t.setStyle(TableStyle([('BOX', (0, 0), (0, 0), 0.6, HexColor(LINE)), ('BOX', (1, 0), (1, 0), 0.6, HexColor(LINE)),
+                           ('BOX', (2, 0), (2, 0), 0.6, HexColor(LINE)), ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                           ('LEFTPADDING', (0, 0), (-1, -1), 11), ('RIGHTPADDING', (0, 0), (-1, -1), 11),
+                           ('TOPPADDING', (0, 0), (-1, -1), 8), ('BOTTOMPADDING', (0, 0), (-1, -1), 9)]))
+    p1 = [KeepTogether(p1 + [t]), Spacer(1, 14), Label('How the writing was marked'), Spacer(1, 4)]
+
+    def _rub(rows, styles):
+        t = Table(rows, colWidths=[W - 70, 70])
+        t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('LEFTPADDING', (0, 0), (-1, -1), 6),
+                               ('RIGHTPADDING', (0, 0), (-1, -1), 6), ('TOPPADDING', (0, 0), (-1, -1), 4),
+                               ('BOTTOMPADDING', (0, 0), (-1, -1), 5), *styles]))
+        return t
+    groups = []
+    for lab, mark, top in r['areas']:   # one block per area: its heading never sits apart from its rows
+        rows = [[Paragraph(f"<b>{esc(lab).upper()}</b>", st(9, NAVY, 11)),
+                 Paragraph(f"<b>{mark:g} / {top:g}</b>", st(9.5, NAVY, 11, align=TA_RIGHT))]]
+        styles = [('BACKGROUND', (0, 0), (-1, 0), HexColor(NAVY_SOFT)), ('TOPPADDING', (0, 0), (-1, 0), 5)]
+        for c in [c for c in r['criteria'] if c['area'] == lab]:
+            rows.append([[Paragraph(f"<b>{esc(c['label'])}</b>", st(10.5, INK, 13.5)),
+                          Paragraph(esc(c['comment']), small)],
+                         Paragraph(f"<b>{c['mark']:g}</b> / {c['max']:g}", st(10.5, INK, 13.5, align=TA_RIGHT))])
+            styles.append(('LINEBELOW', (0, len(rows) - 1), (-1, len(rows) - 1), 0.5, HexColor(LINE)))
+        groups.append(KeepTogether(_rub(rows, styles)))
+    total = _rub([[Paragraph('<b>Writing total</b>', st(11, NAVY, 14)),
+                   Paragraph(f"<b>{r['score']:g} / 100</b>", st(11, NAVY, 14, align=TA_RIGHT))]],
+                 [('LINEABOVE', (0, 0), (-1, 0), 0.9, HexColor(NAVY))])
+    p1 += groups
+    t = total
+    p1 += [t, Spacer(1, 12)]
+    if r.get('check'):
+        p1 += [_box([Paragraph('WRITING DEVELOPMENT CHECK', st(8.5, AMBER, font=B())), Spacer(1, 3),
+                     Paragraph(esc(r['check']), body)], AMBER_SOFT, 11), Spacer(1, 20)]
+
+    # ---------------- page 2: priority, line by line, strengths, targets, challenge
+    head = [Label(f"{first}'s writing: what to do next"), Spacer(1, 8)]
+    if r.get('priority'):
+        head += [_box([Paragraph('#1 PRIORITY', st(8.5, ORANGE_TXT, font=B())), Spacer(1, 3),
+                       Paragraph(esc(r['priority']), st(11, INK, 15))], ORANGE_SOFT, 11)]
+    p2 = [KeepTogether(head), Spacer(1, 12)]
+    p2 += [Paragraph('<b>Line-by-line feedback</b>', st(11.5, NAVY, 14)),
+           Paragraph(f"Sentences from {first}'s writing, why each could be stronger, and one way to improve it.",
+                     st(9.5, MUTED, 12)), Spacer(1, 4)]
+    items = []
+    for n, l in enumerate(r['lines'], 1):
+        cell = [Paragraph(f"<i>{_q(l['quote'])}</i>", st(10.2, INK, 13.4))]
+        if l.get('why'):
+            cell += [Spacer(1, 2), Paragraph(f"<b>Why improve:</b> {esc(l['why'])}", st(9.8, MUTED, 13))]
+        if l.get('stronger'):
+            cell += [Spacer(1, 3), _box(Paragraph(f"<b><font color='{GREEN}'>Stronger version:</font></b> "
+                                                  f"{esc(l['stronger'])}", st(9.8, INK, 13)), GREEN_SOFT, 7, W - 28)]
+        items.append([Number(n, filled=True), cell])
+    t = Table(items, colWidths=[28, W - 28])
+    t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('LINEBELOW', (0, 0), (-1, -2), 0.5, HexColor(LINE)),
+                           ('TOPPADDING', (0, 0), (-1, -1), 6), ('BOTTOMPADDING', (0, 0), (-1, -1), 7),
+                           ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0)]))
+    p2 += [t, Spacer(1, 10)]
+    half = (W - 12) / 2
+    work = [Paragraph('ALREADY WORKING', st(8.5, GREEN, font=B())), Spacer(1, 4)]
+    for w_ in r.get('working', []):
+        work += [Paragraph(f"<font color='#2E9E5B'>\u25cf</font>&nbsp; {esc(w_)}", st(9.8, INK, 13)), Spacer(1, 3)]
+    targ = [Paragraph('NEXT LEARNING TARGETS', st(8.5, NAVY, font=B())), Spacer(1, 4)]
+    for lab, txt in r.get('targets', []):
+        targ += [Paragraph((f"<b>{esc(lab)}:</b> " if lab else '') + esc(txt), st(9.8, INK, 13)), Spacer(1, 3)]
+    t = Table([[_box(work, GREEN_SOFT, 10, half), _box(targ, NAVY_SOFT, 10, half)]], colWidths=[half + 6, half + 6])
+    t.keepWithNext = False
+    t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('LEFTPADDING', (0, 0), (-1, -1), 0),
+                           ('RIGHTPADDING', (0, 0), (0, 0), 6), ('RIGHTPADDING', (1, 0), (1, 0), 0),
+                           ('LEFTPADDING', (1, 0), (1, 0), 6), ('TOPPADDING', (0, 0), (-1, -1), 0),
+                           ('BOTTOMPADDING', (0, 0), (-1, -1), 0)]))
+    p2 += [t, Spacer(1, 10)]
+    if r.get('challenge'):
+        p2 += [KeepTogether([Paragraph('INDEPENDENT REWRITING CHALLENGE', st(8.5, ORANGE_TXT, font=B())), Spacer(1, 3),
+                             Paragraph(esc(r['challenge']), body)])]
+    # flows on from the priorities (no forced page breaks, so no half-empty pages)
+    return [CondPageBreak(300), *p1, CondPageBreak(200), *p2, Spacer(1, 20)]
