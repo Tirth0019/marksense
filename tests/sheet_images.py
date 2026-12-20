@@ -16,12 +16,16 @@ def _p(mm: float) -> int:
 
 
 def draw_sheet(student_id: str, answers: dict[str, str], half: tuple = (), double: tuple = (),
-               id_double_col: int | None = None, hide_corner: int | None = None) -> np.ndarray:
+               id_double_col: int | None = None, hide_corner=None, shade: int = 45,
+               erased: tuple = ()) -> np.ndarray:
     """Flat grayscale sheet. answers: {"RC1": "B"}; half: questions with a faint half-filled A;
-    double: questions with both A and B filled."""
+    double: questions with both A and B filled; shade: grey of the fill (45 dark pen, ~185 light pencil);
+    erased: questions whose A was filled and rubbed out (a light grey smudge is left);
+    hide_corner: index or tuple of indexes of corner squares to leave out."""
+    hidden = hide_corner if isinstance(hide_corner, tuple) else (hide_corner,)
     img = np.full((_p(L.PAGE_H), _p(L.PAGE_W)), 250, np.uint8)
     for i, (cx, cy) in enumerate(L.marker_centres()):
-        if i == hide_corner:
+        if i in hidden:
             continue
         s = L.MARKER_SIZE / 2
         cv2.rectangle(img, (_p(cx - s), _p(cy - s)), (_p(cx + s), _p(cy + s)), 0, -1)
@@ -35,7 +39,9 @@ def draw_sheet(student_id: str, answers: dict[str, str], half: tuple = (), doubl
         else:
             fill = answers.get(b.group) == b.value or (b.group in double and b.value in "AB")
         if fill:
-            cv2.circle(img, centre, r_fill, 45, -1, cv2.LINE_AA)  # pencil
+            cv2.circle(img, centre, r_fill, shade, -1, cv2.LINE_AA)  # pencil
+        elif b.group in erased and b.value == "A":
+            cv2.circle(img, centre, r_fill, 175, -1, cv2.LINE_AA)    # rubbed out
         if b.group in half and b.value == "A":
             cv2.ellipse(img, centre, (r_fill, r_fill), 0, 0, 120, 80, -1, cv2.LINE_AA)
     return img

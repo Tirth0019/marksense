@@ -48,7 +48,10 @@ class SheetRead:
 
 
 # ---------------------------------------------------------------- step 1 + 2
-def _find_markers(gray: np.ndarray) -> np.ndarray:
+def _find_markers(gray: np.ndarray) -> tuple[np.ndarray, bool]:
+    """The four corner squares, TL TR BR BL. Returns (corners, estimated): if one square is hidden
+    (a phone's date stamp, a thumb) and the other three are clear, the fourth is worked out from them
+    and estimated is True, so the sheet goes to a person to glance at."""
     h, w = gray.shape
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
     # block must be several times the marker size or solid squares go hollow
@@ -67,25 +70,78 @@ def _find_markers(gray: np.ndarray) -> np.ndarray:
         aspect = bw / bh
         # solid ink, not a hollow box (ID write-in boxes) or a filled circle (0.785)
         ink = cv2.countNonZero(th[y:y + bh, x:x + bw]) / (bw * bh)
+        square = False
         if 0.7 < aspect < 1.4 and ink > 0.85:
+            square = True
+        elif 0.6 < aspect < 1.6 and ink > 0.7 and area > (min(h, w) * 0.025) ** 2:
+            # a square in shade or at an angle: four straight sides, no dents
+            hull = area / max(cv2.contourArea(cv2.convexHull(cnt)), 1)
+            sides = len(cv2.approxPolyDP(cnt, 0.04 * cv2.arcLength(cnt, True), True))
+            square = hull > 0.9 and sides == 4
+        if square:
             m = cv2.moments(cnt)
             cands.append((m["m10"] / m["m00"], m["m01"] / m["m00"], area))
-    if len(cands) < 4:
-        raise SheetNotFound("fewer than 4 corner squares visible")
 
     corners = [(0, 0), (w, 0), (w, h), (0, h)]  # TL TR BR BL
     picked = []
     for cx, cy in corners:
-        best = min(cands, key=lambda c: (c[0] - cx) ** 2 + (c[1] - cy) ** 2)
-        picked.append(best[:2])
-    if len({p for p in picked}) < 4:
+        near = [c for c in cands if abs(c[0] - cx) < 0.45 * w and abs(c[1] - cy) < 0.35 * h]
+        best = min(near, key=lambda c: (c[0] - cx) ** 2 + (c[1] - cy) ** 2) if near else None
+        picked.append(best)
+    # the four squares are the same size; a much bigger "square" near a corner is the logo box
+    areas = sorted(p[2] for p in picked if p)
+    if areas:
+        mid = areas[len(areas) // 2] if len(areas) > 2 else areas[0]
+        picked = [p if p and 0.45 < p[2] / mid < 2.2 else None for p in picked]
+    picked = [p[:2] if p else None for p in picked]
+    missing = [i for i, p in enumerate(picked) if p is None]
+    estimated = False
+    if len(missing) == 1:
+        i = missing[0]
+        a, o, c = picked[(i - 1) % 4], picked[(i + 2) % 4], picked[(i + 1) % 4]
+        picked[i] = (a[0] + c[0] - o[0], a[1] + c[1] - o[1])
+        estimated = True
+    if any(p is None for p in picked):
+        raise SheetNotFound("fewer than 4 corner squares visible")
+    if estimated:
+        picked[missing[0]] = _refine_corner(gray, picked, missing[0])
+    if len(set(picked)) < 4:
         raise SheetNotFound("corner squares ambiguous")
-    return np.array(picked, dtype=np.float32)
+    return np.array(picked, dtype=np.float32), estimated
 
 
-def _warp(img: np.ndarray) -> np.ndarray:
+def _refine_corner(gray: np.ndarray, picked: list, i: int) -> tuple[float, float]:
+    """Move the worked-out corner to where the printed bubble outlines line up best."""
+    S = 3                                       # a small warp is enough to line up rings
+    dst = np.array([(x * S, y * S) for x, y in L.marker_centres()], dtype=np.float32)
+    ww, hh = int(L.PAGE_W * S), int(L.PAGE_H * S)
+    pts = np.array([(b.x * S, b.y * S) for b in L.all_bubbles()])
+    r = L.BUBBLE_R * S * 0.95
+    ang = np.linspace(0, 2 * np.pi, 16, endpoint=False)
+    on = np.concatenate([pts + np.c_[np.cos(a) * r, np.sin(a) * r] for a in ang]).round().astype(int)
+    off = np.concatenate([pts + np.c_[np.cos(a) * r * 1.5, np.sin(a) * r * 1.5] for a in ang]).round().astype(int)
+    on, off = on.clip(0, [ww - 1, hh - 1]), off.clip(0, [ww - 1, hh - 1])
+
+    def score(pt):
+        src = np.array([pt if k == i else picked[k] for k in range(4)], dtype=np.float32)
+        w = cv2.warpPerspective(gray, cv2.getPerspectiveTransform(src, dst), (ww, hh)).astype(np.float32)
+        return w[off[:, 1], off[:, 0]].mean() - w[on[:, 1], on[:, 0]].mean()
+
+    step = max(gray.shape) / 320                # ~5 px on a 1600 px photo
+    best = tuple(picked[i])
+    for span in (18, 3):                        # coarse, then fine around the best
+        cx, cy = best
+        grid = [(cx + dx * step, cy + dy * step) for dx in range(-span, span + 1) for dy in range(-span, span + 1)]
+        best = max(grid, key=score)
+        step /= 6
+    return best
+
+
+def _warp(img: np.ndarray, info: dict | None = None) -> np.ndarray:
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    src = _find_markers(gray)
+    src, estimated = _find_markers(gray)
+    if info is not None:
+        info["corner_estimated"] = estimated
     dst = np.array([(x * PX_PER_MM, y * PX_PER_MM) for x, y in L.marker_centres()],
                    dtype=np.float32)
     M = cv2.getPerspectiveTransform(src, dst)
@@ -207,30 +263,58 @@ def _fill_ratios(warped: np.ndarray):
 
 
 # ---------------------------------------------------------------- step 4
-def _decide(fills: dict[str, float], multiple_as_wrong: bool = False) -> QuestionRead:
+# Each sheet sets its own scale. Pens give fills near 0.75; a soft pencil pressed lightly can give 0.2.
+# So every bubble is measured against THIS sheet: b = how dark an empty bubble is here,
+# m = how dark this student's answers typically are. A mark is then judged by where it sits between.
+# A rubbed-out answer always stays clearly lighter than the same student's real answers, so the
+# clearly darkest bubble in a question wins; anything close or faint goes to a person.
+FAINT = 0.20        # below this share of the way from empty to a typical answer: blank
+SURE = 0.40         # at or above: a real mark
+ERASED = 0.60       # runner-up lighter than this share of the top mark: rubbed out, ignore it
+DOUBLE = 0.75       # runner-up at least this share of the top mark (and itself a real mark): two answers
+
+
+def _calibrate(groups: dict[str, dict[str, float]]) -> tuple[float, float]:
+    tops, rest = [], []
+    for fills in groups.values():
+        v = sorted(fills.values(), reverse=True)
+        tops.append(v[0])
+        rest += v[1:]
+    b = float(np.median(rest)) if rest else 0.08
+    marked = [t for t in tops if t > b + 0.12]
+    m = float(np.median(marked)) if len(marked) >= 8 else settings.FILL_MARKED + 0.2
+    return b, max(m, b + 0.15)
+
+
+def _decide(fills: dict[str, float], multiple_as_wrong: bool = False,
+            scale: tuple[float, float] = (0.08, 0.70)) -> QuestionRead:
     """multiple_as_wrong: two or more filled bubbles become the answer MULTIPLE_MARK (scored wrong), not a flag.
-    Never for the student ID: a digit must be read, never assumed."""
+    Never for the student ID: a digit must be read, never assumed.
+    scale: (empty level, typical answer level) of this sheet, from _calibrate."""
+    b, m = scale
     ranked = sorted(fills.items(), key=lambda kv: kv[1], reverse=True)
     (top_opt, top), (_, second) = ranked[0], ranked[1]
     rounded = {k: round(v, 2) for k, v in fills.items()}
-    if top < settings.FILL_BLANK:
+    t, s2 = (top - b) / (m - b), max(second - b, 0) / (m - b)
+    if t < FAINT or top - b < 0.05:
         return QuestionRead(None, False, "blank", rounded)
-    if second >= settings.FILL_MARKED:
+    if t < SURE:
+        return QuestionRead(None, True, "faint mark", rounded)
+    if s2 >= SURE and s2 >= DOUBLE * t:
         if multiple_as_wrong:
             return QuestionRead(settings.MULTIPLE_MARK, False, "multiple", rounded)
         return QuestionRead(None, True, "multiple", rounded)
-    if top < settings.FILL_MARKED:
-        return QuestionRead(None, True, "ambiguous", rounded)
-    if top - second < settings.MIN_GAP or second > settings.FILL_BLANK:
-        return QuestionRead(None, True, "erasure or stray mark", rounded)
-    return QuestionRead(top_opt, False, "", rounded)
+    if s2 < ERASED * t:
+        return QuestionRead(top_opt, False, "", rounded)
+    return QuestionRead(None, True, "erasure or stray mark", rounded)
 
 
 def read_sheet(path: Path, debug_dir: Path | None = None) -> SheetRead:
     img = cv2.imread(str(path))
     if img is None:
         raise SheetNotFound("image could not be opened")
-    warped = _warp(img)
+    info: dict = {}
+    warped = _warp(img, info)
     ratios, offsets = _fill_ratios(warped)
     unsure = {g for (g, _), (_, _, sure) in offsets.items() if not sure}
 
@@ -238,10 +322,12 @@ def read_sheet(path: Path, debug_dir: Path | None = None) -> SheetRead:
     for (group, value), f in ratios.items():
         grouped.setdefault(group, {})[value] = f
 
+    scale = _calibrate({g: f for g, f in grouped.items() if not g.startswith("ID")})
+
     # Student ID
     digits, id_flagged = [], False
     for col in range(settings.ID_DIGITS):
-        q = _decide(grouped[f"ID{col}"])
+        q = _decide(grouped[f"ID{col}"], scale=scale)
         if q.answer is None or f"ID{col}" in unsure:
             id_flagged = True
             digits.append("?")
@@ -249,7 +335,7 @@ def read_sheet(path: Path, debug_dir: Path | None = None) -> SheetRead:
             digits.append(q.answer)
     student_id = "".join(digits)
 
-    questions = {g: _decide(f, settings.MULTIPLE_IS_WRONG) for g, f in grouped.items() if not g.startswith("ID")}
+    questions = {g: _decide(f, settings.MULTIPLE_IS_WRONG, scale) for g, f in grouped.items() if not g.startswith("ID")}
     for g in unsure & set(questions):       # could not be sure where this row is on the photo
         questions[g] = QuestionRead(None, True, "ambiguous", questions[g].fills)
     # Two answers count as wrong only on a sheet that otherwise reads cleanly. On a sheet with
@@ -258,7 +344,7 @@ def read_sheet(path: Path, debug_dir: Path | None = None) -> SheetRead:
         for g, q in questions.items():
             if q.answer == settings.MULTIPLE_MARK:
                 questions[g] = QuestionRead(None, True, "multiple", q.fills)
-    any_flag = id_flagged or any(q.flagged for q in questions.values())
+    any_flag = id_flagged or any(q.flagged for q in questions.values()) or info["corner_estimated"]
 
     debug_path = None
     if debug_dir:

@@ -98,9 +98,37 @@ class ReaderTest(unittest.TestCase):
         self.assertIsNone(r.student_id)
         self.assertEqual(r.status, "Needs review")
 
-    def test_missing_corner_square_asks_for_retake(self):
+    def test_two_missing_corner_squares_ask_for_retake(self):
         with self.assertRaises(omr_reader.SheetNotFound):
-            self.read(photograph(draw_sheet("245", {}, hide_corner=2), 9), "corner")
+            self.read(photograph(draw_sheet("245", {}, hide_corner=(1, 2)), 9), "corner2")
+
+    def test_one_hidden_corner_still_reads_but_goes_to_a_person(self):
+        # a phone's date stamp over one corner square: worked out from the other three
+        for corner in range(4):
+            with self.subTest(corner=corner):
+                ans = random_answers(20 + corner)
+                r = self.read(photograph(draw_sheet("245", ans, hide_corner=corner), 9), f"corner{corner}")
+                self.assertEqual(silent_errors(r, ans), [])
+                self.assertEqual(r.status, "Needs review")
+                self.assertGreater(sum(v.answer is not None for v in r.questions.values()), 90)
+
+    def test_light_pencil_is_read(self):
+        # soft pencil pressed lightly: far lighter than pen, but the same on the whole sheet
+        for seed in (6, 7):
+            with self.subTest(photo=seed):
+                ans = random_answers(seed)
+                r = self.read(photograph(draw_sheet("245", ans, shade=185), seed), f"pencil{seed}")
+                self.assertEqual(r.student_id, "245")
+                self.assertEqual(silent_errors(r, ans), [])
+                self.assertLessEqual(sum(v.flagged for v in r.questions.values()), 3)
+
+    def test_rubbed_out_answer_is_ignored(self):
+        ans = random_answers(8)
+        changed = [q for q, a in ans.items() if a != "A"][:5]
+        r = self.read(photograph(draw_sheet("245", ans, erased=tuple(changed)), 3), "erased")
+        self.assertEqual(silent_errors(r, ans), [])
+        for q in changed:
+            self.assertEqual(r.questions[q].answer, ans[q])
 
 
 if __name__ == "__main__":
