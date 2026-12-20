@@ -226,3 +226,21 @@ A typo in the value means `readonly`, never `active` and never a lock-out.
 - **CSRF protection:** POSTs are only accepted from the dashboard's own pages.
 - **Test mode is the default:** parents only receive mail after the admin login switches parent emails
   on in Settings (typed confirmation, audited). In test mode with no test address, nothing is sent at all.
+
+## Writing: the centre's own reports (from 20 Dec 2026, any mock)
+
+The centre marks Writing in ChatGPT (her "GATE Writing Assessment & Reporting Guide") and sends one
+report per student, Word (.docx) or PDF. On the website: **Reports -> choose the mock -> Upload Writing
+reports**, select all the files, check the matches in the table (change a student, or "Don't save"),
+press **Save**. One student's report can also be uploaded or removed on that sheet's check page.
+A saved report's score is the Writing mark; the report becomes the Writing pages of the parent report
+(after the 3 priorities, before the weekly plan, which gets a Writing task). A student without one keeps
+the rubric boxes. Saving or removing a report un-approves an Approved sheet; an emailed one can't change.
+Files: `data/writing_reports/<test>/<student_id>.json` + `originals/` (backed up with data/).
+Code: `writing_import.py`, routes in `app.py`, `templates/writing_upload.html`,
+`writing_report_pages()` in `report_engine/simple_report.py`. Tests: `tests/test_writing_upload.py`.
+
+Deploying this the first time: `pip install python-docx pdfminer.six` in the server venv (both in
+requirements.txt; regenerate requirements.lock on the Mac), restart. Command-line alternative:
+`sudo -u marksense venv/bin/python tools/import_writing_reports.py --test mock_test_1 /tmp/writing/* --dry-run`.
+A PDF must be saved from Word/ChatGPT (has text); a scanned or photographed PDF can't be read.

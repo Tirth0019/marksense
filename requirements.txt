@@ -13,3 +13,5 @@ pillow>=10.4
 # PDF + chart
 reportlab>=4.2
 matplotlib>=3.8
+python-docx>=1.1   # Mock 1: importing the centre's Writing reports
+pdfminer.six>=20240706   # reading Writing reports saved as PDF

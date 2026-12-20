@@ -79,7 +79,18 @@
       {% if settings.WRITING %}
       <fieldset class="writing-box" id="writing">
         <legend>{{ settings.WRITING.label }} <span class="muted" style="font-weight:400">(out of {{ '%g'|format(settings.WRITING.marks) }})</span></legend>
-        {% if rubric %}
+        {% if imported %}
+        <p class="hint"><b>Writing report: {{ '%g'|format(imported.score) }} / 100</b>{% if imported.band %} · {{ imported.band }}{% endif %}
+          · <a href="/reports/{{ r.test_id }}/writing/{{ r.student_id }}/original">{{ imported.source_file }}</a><br>
+          The mark comes from the centre's Writing report, which becomes the Writing pages of the parent report. Nothing to type here.</p>
+        {% if r.status != "Sent" %}
+        <div class="row-actions">
+          <label class="small">Replace with another file
+            <input type="file" name="file" form="wr-upload" accept=".docx,.pdf" onchange="if (confirm('Upload this Writing report now? Save first if you changed any answers on this page.')) this.form.submit(); else this.value='';"></label>
+          <button class="sm secondary" form="wr-remove" onclick="return confirm('Remove this Writing report? The rubric boxes come back.')">Remove report</button>
+        </div>
+        {% endif %}
+        {% elif rubric %}
         <p class="hint">Copy the marks from the Writing rubric. All {{ rubric|length }} are needed before the report can be built.
           {% if writing is not none %}<b>Total: {{ '%g'|format(writing) }}</b>{% endif %}</p>
         <div class="wgrid">
@@ -94,6 +105,10 @@
           <input name="w_strength" value="{{ r.writing_strength or '' }}" maxlength="300" placeholder="e.g. Clear central idea and relevant examples."></label>
         <label>Next improvement <span class="muted" style="font-weight:400">(optional, also used in "This week's plan")</span>
           <input name="w_next" value="{{ r.writing_next or '' }}" maxlength="300" placeholder="e.g. Develop ideas in more detail and check punctuation."></label>
+        {% if r.status != "Sent" and r.student_id in students %}
+        <label class="small">Or upload the centre's Writing report (Word or PDF): its score replaces these boxes
+          <input type="file" name="file" form="wr-upload" accept=".docx,.pdf" onchange="if (confirm('Upload this Writing report now? Save first if you changed any answers on this page.')) this.form.submit(); else this.value='';"></label>
+        {% endif %}
         {% else %}
         <label>{{ settings.WRITING.label }} mark
           <input name="writing" value="{{ '%g'|format(writing) if writing is not none else '' }}" inputmode="decimal" style="max-width:120px"></label>
@@ -107,6 +122,8 @@
       </div>
     </div>
   </form>
+  <form method="post" id="wr-upload" enctype="multipart/form-data" action="/review/{{ r.test_id }}/{{ r.upload_id }}/writing-report" hidden></form>
+  <form method="post" id="wr-remove" action="/reports/{{ r.test_id }}/writing/{{ r.student_id }}/remove?next=/review/{{ r.test_id }}/{{ r.upload_id }}%23writing" hidden></form>
 </div>
 <form method="post" action="/review/{{ r.test_id }}/{{ r.upload_id }}/discard" class="actions"
       onsubmit="return confirm('Discard this photo? Use this for retakes and duplicates.')">

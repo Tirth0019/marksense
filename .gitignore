@@ -21,3 +21,15 @@ report_engine/banks/*.bak
 # report engine scratch output
 report_engine/output/
 samples.zip
+# private: papers, keys, student work, student lists (never commit)
+FINAL FOLDER/
+WRITING/
+mock day/
+testing/
+Students to import*.csv
+GATE Test Schedule.xlsx
+Gmail - *.pdf
+sage learning report.pdf
+*.zip
+.DS_Store
+__MACOSX/
