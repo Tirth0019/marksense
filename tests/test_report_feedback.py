@@ -235,7 +235,7 @@ class WritingCardRowsTest(unittest.TestCase):
         storage.save_result(r)
         with self.assertRaises(parent_reports.NotReady) as ctx:
             parent_reports.export_rows("mock_test_1")
-        self.assertIn("Writing mark missing for Ava Lee", str(ctx.exception))
+        self.assertIn("Ava Lee: Writing mark missing", str(ctx.exception))
         self.assertIn("enter all 5 Writing marks", str(ctx.exception))
 
     def test_total_is_the_sum_of_the_criteria(self):

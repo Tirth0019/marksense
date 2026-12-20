@@ -103,8 +103,14 @@ class HerSampleThroughTheEngineTest(unittest.TestCase):
 
     def test_class_averages(self):
         a = self.a["120101"]
+        self.assertFalse(a["show_class"])                 # client, 20 Dec: no class averages on reports
+        self.assertEqual((a["class_avg"], a["class_total"]), ({}, None))
+        from report_engine import rules
+        with mock.patch.object(eng, "SHOW_CLASS", True):  # the old figures if it is ever switched back on
+            a = eng.analyse("120101", self.inp)
         self.assertEqual({k: round(v) for k, v in a["class_avg"].items()}, HER_CLASS)
         self.assertEqual((round(a["class_total"]), a["n_students"]), (247, 6))
+        self.assertFalse(rules.SHOW_CLASS)
 
     def test_ava_page_three(self):
         a = self.a["120101"]
@@ -187,24 +193,36 @@ class ExporterTest(unittest.TestCase):
         back = list(csv.DictReader(res.text.splitlines()))
         self.assertEqual(back, parent_reports.export_rows("mock_test_1"))
 
-    def test_not_exported_until_every_sheet_is_ready(self):
+    def test_a_sheet_that_is_not_ready_waits_alone(self):
+        """Client, 20 Dec: one unfinished sheet never holds up anyone else's report."""
         cases = {
             "unchecked sheet": (lambda: support.make_result("mock_test_1", "u4", "204", status="Uploaded"),
-                                "1 sheet(s) still to check"),
+                                "204: sheet still to check", {"201", "202", "203"}),
             "no writing": (lambda: support.make_result("mock_test_1", "u2", "202", status="Verified"),
-                           "Writing mark missing for Ben Kim"),
-            "no year": (lambda: support.add_student("203", "Cy Ng", year=""), "Year (4, 5, 6) not set for Cy Ng"),
+                           "Ben Kim: Writing mark missing", {"201", "203"}),
+            "no year": (lambda: support.add_student("203", "Cy Ng", year=""), "Cy Ng: Year not set", {"201", "202"}),
             "two sheets": (lambda: support.make_result("mock_test_1", "u5", "202", status="Verified", writing=1),
-                           "More than one sheet for Ben Kim"),
+                           "Ben Kim: more than one sheet", {"201", "203"}),
         }
-        for label, (change, message) in cases.items():
+        for label, (change, message, built) in cases.items():
             with self.subTest(label):
                 self.setUp()
                 change()
-                with self.assertRaises(parent_reports.NotReady) as ctx:
-                    parent_reports.export_rows("mock_test_1")
-                self.assertIn(message, " ".join(ctx.exception.problems))
-                self.assertEqual(parent_reports.status("mock_test_1")["state"], "waiting")
+                rows = parent_reports.export_rows("mock_test_1")          # the others still go through
+                self.assertEqual({r["student_id"] for r in rows}, built)
+                st = parent_reports.status("mock_test_1")
+                self.assertNotEqual(st["state"], "waiting")
+                self.assertIn(message, " ".join(st["skipped"]))
+
+    def test_nothing_ready_yet_says_why(self):
+        for u in ("u1", "u2", "u3"):
+            r = storage.load_result("mock_test_1", u)
+            r["status"] = "Uploaded"
+            storage.save_result(r)
+        with self.assertRaises(parent_reports.NotReady) as ctx:
+            parent_reports.export_rows("mock_test_1")
+        self.assertIn("No report can be built yet", " ".join(ctx.exception.problems))
+        self.assertEqual(parent_reports.status("mock_test_1")["state"], "waiting")
 
 
 class BuildTest(unittest.TestCase):
@@ -233,7 +251,7 @@ class BuildTest(unittest.TestCase):
 
     def test_reports_page_shows_build_state_and_starts_a_due_build(self):
         page = call(app.app, "GET", "/reports?test=mock_test_1").text
-        self.assertIn("out of date", page)
+        self.assertIn("being updated", page)
         with mock.patch.object(parent_reports, "AUTO", True):
             page = call(app.app, "GET", "/reports?test=mock_test_1").text   # page load starts the build
         self.assertIn("Parent reports built", page)
@@ -245,9 +263,14 @@ class BuildTest(unittest.TestCase):
         support.set_writing(r, None)
         storage.save_result(r)
         with mock.patch.object(parent_reports, "AUTO", True):
-            self.assertEqual(parent_reports.status("mock_test_1")["state"], "waiting")
+            st = parent_reports.kick("mock_test_1")                      # the other two are built anyway
+            self.assertEqual(st["state"], "ready")
+            self.assertEqual(sorted(st["manifest"]["students"]), ["201", "203"])
+            self.assertIn("Ben Kim: Writing mark missing", " ".join(st["skipped"]))
             call(app.app, "POST", "/results/mock_test_1/u1/writing", support.writing_form(66))
-        self.assertEqual(parent_reports.status("mock_test_1")["state"], "ready")
+        st = parent_reports.status("mock_test_1")
+        self.assertEqual(st["state"], "ready")
+        self.assertEqual(sorted(st["manifest"]["students"]), ["201", "202", "203"])
 
     def test_bank_that_disagrees_with_the_key_is_refused(self):
         bank = settings.ENGINE_BANKS_DIR / "question_bank_QR.csv"
@@ -286,16 +309,15 @@ class WritingRequiredTest(unittest.TestCase):
             eng.load_inputs("Mock 1", rows, bank, str(settings.ENGINE_CONFIG_DIR))
 
     def test_mock_is_not_built_approved_or_sent_without_it(self):
-        with self.assertRaises(parent_reports.NotReady) as ctx:
-            parent_reports.build("mock_test_1")
-        self.assertIn("Writing mark missing for Ben Kim", str(ctx.exception))
-        self.assertFalse((settings.REPORT_DIR / "mock_test_1" / "parent").exists())
+        parent_reports.build("mock_test_1")
+        built = settings.REPORT_DIR / "mock_test_1" / "parent"
+        self.assertTrue((built / "201.pdf").exists())                           # Ava doesn't wait for Ben
+        self.assertFalse((built / "202.pdf").exists())
         own = call(app.app, "GET", "/reports/mock_test_1/u2/pdf")
         self.assertEqual(own.status, 409)
         self.assertIn("Enter the Writing mark first", own.text)
-        other = call(app.app, "GET", "/reports/mock_test_1/u1/pdf")              # Ava waits for Ben
-        self.assertEqual(other.status, 409)
-        self.assertIn("Writing mark missing for Ben Kim", other.text)
+        other = call(app.app, "GET", "/reports/mock_test_1/u1/pdf")
+        self.assertEqual(other.status, 200)
         self.assertEqual(call(app.app, "POST", "/reports/mock_test_1/u2/approve").status, 409)
         page = call(app.app, "GET", "/reports?test=mock_test_1").text
         self.assertNotIn("Not marked yet", page)

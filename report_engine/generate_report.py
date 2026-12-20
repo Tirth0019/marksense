@@ -52,11 +52,11 @@ from reportlab.pdfgen import canvas
 from reportlab.platypus import Paragraph
 
 try:  # imported by MarkSense as report_engine.generate_report
-    from report_engine.rules import (DEVELOPING_FROM, LATE_FROM, MIN_CLASS, MIN_Q, PLAN_TASKS,
+    from report_engine.rules import (DEVELOPING_FROM, LATE_FROM, MIN_CLASS, MIN_Q, PLAN_TASKS, SHOW_CLASS,
                                      QUESTIONS_PER_SECTION, SHOW_CUTOFFS, STRONG_FROM, level_name,
                                      pacing_concern, shown_total)
 except ImportError:  # run from this folder: python3 generate_report.py ...
-    from rules import (DEVELOPING_FROM, LATE_FROM, MIN_CLASS, MIN_Q, PLAN_TASKS,
+    from rules import (DEVELOPING_FROM, LATE_FROM, MIN_CLASS, MIN_Q, PLAN_TASKS, SHOW_CLASS,
                        QUESTIONS_PER_SECTION, SHOW_CUTOFFS, STRONG_FROM, level_name,
                        pacing_concern, shown_total)
 
@@ -287,7 +287,7 @@ def analyse(student_id, inp):
     max_total = 100 * (len(sections) + 1)
 
     everyone = {sid: mark_sheet(s, bank) for sid, s in students.items()}
-    show_class = len(students) >= MIN_CLASS
+    show_class = SHOW_CLASS and len(students) >= MIN_CLASS
     class_avg, class_total = {}, None
     if show_class:
         all_scores = [section_scores(everyone[sid], sections, s['writing']) for sid, s in students.items()]

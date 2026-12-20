@@ -227,6 +227,13 @@ A typo in the value means `readonly`, never `active` and never a lock-out.
 - **Test mode is the default:** parents only receive mail after the admin login switches parent emails
   on in Settings (typed confirmation, audited). In test mode with no test address, nothing is sent at all.
 
+## Reports are built per student (from 20 Dec 2026)
+
+Client: a student's report is built as soon as **their** sheet is checked and has its Writing mark. A sheet
+that isn't ready (unchecked, no Writing mark, no year, off the list, or two sheets for one student) is listed
+on the Reports page as "Not in the reports yet" and never holds up anyone else. Reports show **no class
+averages** (`SHOW_CLASS = False` in `report_engine/rules.py`). Code: `split()` in `parent_reports.py`.
+
 ## Writing: the centre's own reports (from 20 Dec 2026, any mock)
 
 The centre marks Writing in ChatGPT (her "GATE Writing Assessment & Reporting Guide") and sends one

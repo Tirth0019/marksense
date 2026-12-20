@@ -445,9 +445,12 @@ class OutputsTest(unittest.TestCase):
     def test_zip_has_report_and_corrections_for_checked_sheets_only(self):
         import io
         import zipfile
-        waiting = call(app.app, "GET", "/reports/mock_test_1/download.zip")   # u3 not checked yet
-        self.assertEqual(waiting.status, 409)
-        self.assertIn("1 sheet(s) still to check", waiting.text)
+        skipped = " ".join(parent_reports.status("mock_test_1")["skipped"])
+        self.assertIn("more than one sheet", skipped)   # u3: a second, unchecked sheet for 202
+        parent_reports.build("mock_test_1")
+        self.assertFalse((settings.REPORT_DIR / "mock_test_1" / "parent" / "202.pdf").exists())
+        self.assertEqual(len(zipfile.ZipFile(io.BytesIO(call(app.app, "GET", "/reports/mock_test_1/download.zip")
+                                                        .body)).namelist()), 4)   # Ava only, no waiting
         call(app.app, "POST", "/review/mock_test_1/u3/discard")
         parent_reports.build("mock_test_1")
         res = call(app.app, "GET", "/reports/mock_test_1/download.zip")
