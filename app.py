@@ -35,6 +35,7 @@ import mailer
 import make_sheet
 import marking
 import writing_import
+import online_import
 import omr_reader
 import parent_reports
 import settings
@@ -516,7 +517,12 @@ def discard_many(request: Request, ids: list[str] = Form([]), next: str = Form("
 # ---------------------------------------------------------------- students
 @app.get("/students", response_class=HTMLResponse)
 def students(request: Request):
-    return render(request, "students.html", students=storage.load_students())
+    online = {}   # student -> the mocks they sat online (Testmoz)
+    keys = storage.load_keys()
+    for r in storage.list_results():
+        if r.get("online") and r["status"] != "Retake photo" and r.get("student_id"):
+            online.setdefault(r["student_id"], []).append(keys.get(r["test_id"], {}).get("title", r["test_id"]))
+    return render(request, "students.html", students=storage.load_students(), online=online)
 
 
 EMAIL_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
@@ -820,6 +826,144 @@ def report_build(request: Request, test_id: str):
     st = parent_reports.kick(test_id, force=True)
     audit(request, "build-reports", test=test_id, state=st["state"])
     return back(f"/reports?test={test_id}")
+
+
+# ---------------------------------------------------------------- online results (Testmoz)
+def _online_page(request: Request, test_id: str, status: int = 200, **ctx) -> HTMLResponse:
+    key = storage.load_keys().get(test_id)
+    if not key:
+        raise HTTPException(404)
+    online = [r for r in storage.list_results(test_id)
+              if r.get("online") and r["status"] != "Retake photo"]
+    ctx.setdefault("rows", None)
+    return render_status(request, "online_upload.html", status, test=test_id, key=key,
+                         students=storage.load_students(), subjects=online_import.sections(),
+                         years=settings.YEAR_LEVELS, online=online, **ctx)
+
+
+@app.get("/reports/{test_id}/online", response_class=HTMLResponse)
+def online_results(request: Request, test_id: str):
+    return _online_page(request, test_id)
+
+
+@app.post("/reports/{test_id}/online", response_class=HTMLResponse)
+def online_upload(request: Request, test_id: str, subject: str = Form(""), file: UploadFile = File(...)):
+    """Read one Testmoz file for the subject the tutor chose, and show the check table. Nothing is saved yet."""
+    keys = storage.load_keys()
+    if test_id not in keys:
+        raise HTTPException(404)
+    key, subjects = keys[test_id], online_import.sections()
+    if subject not in subjects:
+        return _online_page(request, test_id, 400, error="Choose which subject this file is.")
+    raw = file.file.read(online_import.MAX_FILE_BYTES + 1)
+    try:
+        rows = online_import.parse(raw)
+    except ValueError as e:
+        return _online_page(request, test_id, 400, error=f"{file.filename}: {e}.")
+    checks = [online_import.check(r, key, subject) for r in rows]
+    if not all(c["ok"] for c in checks):
+        fits = online_import.best_subject(rows, key)
+        bad = [f"{r['name']} ({c['right']}/{c['of']} on our key, Testmoz gave {r['earned']:g}/{r['possible']:g})"
+               for r, c in zip(rows, checks) if not c["ok"]]
+        hint = (f" It does fit {subjects[fits]}: did you mean that subject?" if fits else
+                f" The questions in this Testmoz test are probably in a different order from the {key['title']} "
+                f"{subjects[subject]} paper, or it is a different paper. Send the Testmoz answer key so the order "
+                "can be set up.")
+        return _online_page(request, test_id, 400,
+                            error=f"Nothing saved: {file.filename} does not match the {key['title']} "
+                                  f"{subjects[subject]} answer key for {', '.join(bad)}.{hint}")
+    students = storage.load_students()
+    out = []
+    for i, (r, c) in enumerate(zip(rows, checks)):
+        sid = online_import.match_student(r["name"], students)
+        notes = [] if sid else ["No student on the list matches this name: choose one, or add them."]
+        if sid and (sheet := online_import.existing_sheet(test_id, sid)):
+            if sheet["status"] == "Sent":
+                notes.append("This student's report was already emailed: it can't change here.")
+            elif sheet.get("source") != "online" and (n := online_import.section_answered(sheet, subject)) >= 5:
+                notes.append(f"Their scanned sheet already has {n} {subjects[subject]} answers: saving replaces them.")
+                sid = None   # a double attempt: the tutor must choose on purpose
+            elif subject in (sheet.get("online") or {}):
+                notes.append("Replaces the online answers saved earlier.")
+        out.append({**r, **c, "i": i, "student_id": sid, "notes": notes})
+    token = online_import.stage(test_id, file.filename or "results.csv", raw, subject, out)
+    audit(request, "online-upload", test=test_id, subject=subject, rows=len(out))
+    return _online_page(request, test_id, rows=out, token=token, code=subject, file=file.filename)
+
+
+@app.post("/reports/{test_id}/online/save")
+async def online_save(request: Request, test_id: str):
+    form = await request.form()
+    token = form.get("token") or ""
+    found = online_import.pending(test_id, token)
+    if not found:
+        return _online_page(request, test_id, 400, error="That upload has expired. Upload the file again.")
+    data, d = found
+    code, rows = data["code"], data["rows"]
+    label = online_import.sections()[code]
+    students = storage.load_students()
+    picks, errors, new = {}, [], {}
+    for row in rows:
+        sid = (form.get(f"student_{row['i']}") or "").strip()
+        if not sid:
+            continue
+        if sid == "new":
+            year = form.get(f"year_{row['i']}") or ""
+            email = (form.get(f"email_{row['i']}") or "").strip()
+            if year not in settings.YEAR_LEVELS:
+                errors.append(f"{row['name']}: choose a Year for the new student.")
+                continue
+            if email and not EMAIL_RE.match(email):
+                errors.append(f"{row['name']}: {email} is not an email address.")
+                continue
+            new[row["i"]] = {"name": row["name"].title() if row["name"].isupper() else row["name"],
+                             "year": year, "parent_email": email}
+            picks[f"new{row['i']}"] = row["i"]
+            continue
+        if sid not in students:
+            errors.append(f"{row['name']}: {sid} is not on the student list.")
+        elif sid in picks:
+            errors.append(f"{students[sid]['name']} is chosen for two rows ({rows[picks[sid]]['name']} and {row['name']}).")
+        elif (s := online_import.existing_sheet(test_id, sid)) and s["status"] == "Sent":
+            errors.append(f"{students[sid]['name']}: the report was already emailed, so it can't change here.")
+        else:
+            picks[sid] = row["i"]
+    if errors:
+        for row in rows:
+            row["student_id"] = form.get(f"student_{row['i']}") or None
+        return _online_page(request, test_id, 400, rows=rows, token=token, code=code, file=data["file"], errors=errors)
+    if new:   # add the new students first, with the next free IDs
+        for i, info in new.items():
+            sid = storage.next_student_id(students)
+            students[sid] = {**dict.fromkeys(storage.STUDENT_FIELDS, ""), "student_id": sid, **info}
+            picks[sid] = picks.pop(f"new{i}")
+            audit(request, "student-add", student=sid, via="online-results")
+        storage.save_students(students)
+    kept = online_import.keep_original(test_id, code, data["file"], (d / "file.csv").read_bytes())
+    for sid, i in picks.items():
+        row = rows[i]
+        r = online_import.existing_sheet(test_id, sid) or online_import.blank_result(test_id, sid)
+        was = r["status"]
+        online_import.put(r, code, row["answers"], {
+            "file": data["file"], "saved_as": kept, "name_in_file": row["name"], "right": row["right"],
+            "of": row["of"], "testmoz": f"{row['earned']:g}/{row['possible']:g}", "at": storage.now_iso(),
+            "by": _user(request)})
+        if r.get("source") == "online":
+            refresh_status(r)
+            if r["status"] == "Uploaded" and not online_import.missing_sections(r):
+                # every subject straight from Testmoz: nothing was read from a photo, nothing to check
+                r["status"], r["verified_at"], r["verified_by"] = "Verified", storage.now_iso(), "Testmoz import"
+        elif was in ("Verified", "Approved"):
+            r["status"] = "Verified"      # the section came from Testmoz exactly; an approval must be given again
+            _drop(r, "approved")
+        else:
+            refresh_status(r)
+        storage.save_result(r)
+        audit(request, "online-result", test=test_id, student=sid, subject=code, right=row["right"],
+              upload=r["upload_id"], status=r["status"])
+    online_import.drop_pending(test_id, token)
+    parent_reports.kick(test_id)
+    return back(f"/reports/{test_id}/online?saved={len(picks)}&subject={code}")
 
 
 # ---------------------------------------------------------------- imported Writing reports
