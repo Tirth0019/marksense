@@ -227,6 +227,19 @@ A typo in the value means `readonly`, never `active` and never a lock-out.
 - **Test mode is the default:** parents only receive mail after the admin login switches parent emails
   on in Settings (typed confirmation, audited). In test mode with no test address, nothing is sent at all.
 
+## Online results: Testmoz (from 22 Dec 2026)
+
+Some students sit a paper online. **Reports -> choose the mock -> Online results (Testmoz)**: choose the
+subject (Testmoz files don't say), upload that subject's Testmoz results CSV, check the table, Save.
+Every row is marked against that subject's answer key and must give exactly Testmoz's own points, so a
+wrong subject or a Testmoz test in a different question order is refused (nothing saved). Names are
+matched to the student list ("Mahi.B" -> Mahi Bhargava); unknown names can be added as new students.
+One sheet per student per mock: an online subject goes into the student's scanned sheet (replacing that
+section; refused by default if the paper section has answers) or into an online-only sheet, which is
+Verified automatically once all three subjects are in. Then it is an ordinary sheet: scaled tables,
+reports and emails as usual. Files kept in `data/online_results/<test>/files/` (backed up with data/).
+Code: `online_import.py`, routes in `app.py`, `templates/online_upload.html`, tests `tests/test_online_results.py`.
+
 ## Scaled scores (Mock 1 Reading only, from 20 Dec 2026)
 
 Client: Mock 1 Reading is reported on her raw -> scaled table, `report_engine/config/score_scaling.csv`

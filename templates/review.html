@@ -10,11 +10,16 @@
 {% if r.status in ("Verified", "Approved") %}<div class="notice info">Verified{% if r.verified_by %} by {{ r.verified_by }}{% endif %}. Changing an answer or the student ID undoes this{% if r.status == "Approved" %} and the approval{% endif %}; a Writing change only needs approving again.</div>{% endif %}
 {% if r.problems %}<div class="notice warn">To fix before verifying: {{ r.problems|join(" · ") }}</div>{% endif %}
 
+{% if r.online %}<div class="notice info">Online (Testmoz): {% for c, o in r.online.items() %}{{ {"RC": "Reading", "QR": "Quantitative Reasoning", "AR": "Abstract Reasoning"}.get(c, c) }} {{ o.right }}/{{ o.of }} <span class="muted small">({{ o.file }})</span>{{ " · " if not loop.last }}{% endfor %}.
+  These answers come straight from Testmoz and are marked against the answer key.
+  {% if r.source == "online" %}{% set gone = [] %}{% for c, l in (("RC", "Reading"), ("QR", "Quantitative Reasoning"), ("AR", "Abstract Reasoning")) if c not in r.online %}{% set _ = gone.append(l) %}{% endfor %}
+  {% if gone %}<br><strong>No Testmoz file yet for {{ gone|join(", ") }}.</strong> Upload it on <a href="/reports/{{ r.test_id }}/online">Reports → Online results</a>, or press Verify to count it as not answered.{% endif %}{% endif %}</div>{% endif %}
+
 <div class="split">
   <div class="card sheet-frame">{% if r.debug %}<a href="/files/{{ r.debug }}" target="_blank" title="Open full size"><img class="sheet"
       src="/files/{{ r.debug }}?w=1200" srcset="/files/{{ r.debug }}?w=800 800w, /files/{{ r.debug }}?w=1200 1200w, /files/{{ r.debug }} 1680w"
       sizes="(max-width: 860px) 100vw, 55vw" width="1680" height="2376" decoding="async" alt="Flattened sheet"></a>
-    <small class="show-sm tap-hint">Tap the sheet to zoom</small>{% else %}<p class="empty">No image</p>{% endif %}</div>
+    <small class="show-sm tap-hint">Tap the sheet to zoom</small>{% else %}<p class="empty">{{ "Taken online: no sheet photo" if r.source == "online" else "No image" }}</p>{% endif %}</div>
 
   <form method="post" class="card" id="review">
     <div class="card-body">

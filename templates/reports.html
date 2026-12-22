@@ -27,7 +27,8 @@
     <option value="">Choose a test…</option>
     {% for tid, k in keys.items() %}<option value="{{ tid }}" {% if tid == test %}selected{% endif %}>{{ k.title }} · {{ k.date }}</option>{% endfor %}
   </select>
-  {% if test %}<a class="btn secondary" href="/reports/{{ test }}/writing">Upload Writing reports{% if n_writing %} ({{ n_writing }} saved){% endif %}</a>{% endif %}
+  {% if test %}<a class="btn secondary" href="/reports/{{ test }}/writing">Upload Writing reports{% if n_writing %} ({{ n_writing }} saved){% endif %}</a>
+  <a class="btn secondary" href="/reports/{{ test }}/online">Online results (Testmoz)</a>{% endif %}
 </form>
 {% set qp = request.query_params %}
 {% if qp.get("sending") %}<div class="notice info" role="status">Sending approved reports in the background. Refresh in a minute to see progress.</div>{% endif %}
@@ -68,7 +69,7 @@
   {% set s = students.get(r.student_id, {}) %}
   {% set base = "/reports/" ~ r.test_id ~ "/" ~ r.upload_id %}
   <tr>
-    <td>{{ s.name or "Unknown" }}<span class="sub num">{{ r.student_id }}</span></td>
+    <td>{{ s.name or "Unknown" }}{% if r.online %} <span class="tag" title="{{ r.online|length }} subject(s) taken online on Testmoz">Online</span>{% endif %}<span class="sub num">{{ r.student_id }}</span></td>
     <td><span class="status {{ r.status|lower|replace(' ', '-') }}"><span class="dot"></span>{{ r.status }}</span>
         {% if s.opt_out %} <span class="tag">Opted out</span>{% endif %}
         {% if r.status == "Approved" and r.approved_by %}<span class="sub">by {{ r.approved_by }} · {{ r.approved_at[5:16].replace("T", " ") }}</span>{% endif %}

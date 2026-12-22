@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Online results{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p><a href="/reports?test={{ test }}" class="muted back">← Reports · {{ key.title }}</a></p>
+    <h1>Online results (Testmoz)</h1>
+    <p>For students who sat {{ key.title }} online. Upload one Testmoz results file at a time and say which subject it is:
+      each student's answers are marked against that paper's answer key, exactly like a scanned sheet, then go into their report.</p></div>
+</div>
+{% set qp = request.query_params %}
+{% if qp.get("saved") %}<div class="notice ok" role="status">Saved {{ qp.get("saved") }} student(s) from the {{ subjects.get(qp.get("subject"), "") }} file. Their reports rebuild by themselves. Upload the next subject, or <a href="/reports?test={{ test }}">go back to Reports →</a></div>{% endif %}
+{% if error %}<div class="notice warn" role="alert">{{ error }}</div>{% endif %}
+{% if errors %}<div class="notice warn" role="alert"><strong>Nothing was saved.</strong><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+
+{% if rows is not none %}
+<form method="post" action="/reports/{{ test }}/online/save" class="card">
+  <input type="hidden" name="token" value="{{ token }}">
+  <div class="card-body">
+    <div><strong>{{ subjects[code] }}</strong> · {{ file }} · marked against the {{ key.title }} {{ subjects[code] }} answer key.
+      <span class="muted small">Check each student, then press Save. A name that matches nobody needs a student chosen, or "Add as a new student".</span></div>
+  </div>
+  <div class="table-wrap">
+  <table class="stack-sm">
+    <thead><tr><th>Name in Testmoz</th><th>Student</th><th class="right">Score</th><th>Notes</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.name }}{% if row.started %}<br><span class="muted small">{{ row.started }}</span>{% endif %}</td>
+      <td>
+        <select name="student_{{ row.i }}" aria-label="Student for {{ row.name }}" {% if not row.student_id %}class="warn-input"{% endif %}>
+          <option value="">Don't save</option>
+          <option value="new" {% if row.student_id == "new" %}selected{% endif %}>Add as a new student: {{ row.name }}</option>
+          {% for sid, s in students.items()|sort(attribute="1.name") %}<option value="{{ sid }}" {% if sid == row.student_id %}selected{% endif %}>{{ s.name }} ({{ sid }})</option>{% endfor %}
+        </select>
+        <div class="new-student small">If new: Year <select name="year_{{ row.i }}" aria-label="Year for {{ row.name }}">{% for y in years %}<option {% if y == "Year 6" %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+          parent email <input type="email" name="email_{{ row.i }}" placeholder="optional, add later" aria-label="Parent email for {{ row.name }}"></div>
+      </td>
+      <td class="right"><strong>{{ row.right }}</strong><span class="muted">/{{ row.of }}</span>
+        <br><span class="muted small">Testmoz: {{ '%g'|format(row.earned) }}/{{ '%g'|format(row.possible) }}</span></td>
+      <td class="small">{{ row.answered }} of {{ row.of }} answered
+        {% for n in row.notes %}<br><span class="err">{{ n }}</span>{% endfor %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="card-body"><div class="form-foot"><button type="submit">Save</button> <a class="btn secondary" href="/reports/{{ test }}/online">Cancel</a></div></div>
+</form>
+{% else %}
+<form method="post" enctype="multipart/form-data" class="card form-narrow">
+  <div class="card-body">
+    <label>Subject of this file
+      <select name="subject" required>
+        <option value="">Choose the subject…</option>
+        {% for c, label in subjects.items() %}<option value="{{ c }}">{{ label }}</option>{% endfor %}
+      </select>
+      <span class="hint">Testmoz files don't say which test they are. The app checks your choice: if the answers don't fit that subject's answer key, nothing is saved.</span>
+    </label>
+    <label>Testmoz results file (.csv)
+      <input type="file" name="file" required accept=".csv,text/csv">
+      <span class="hint">In Testmoz: the test → Results → Export. One subject per file.</span>
+    </label>
+    <div class="form-foot"><button type="submit">Upload and check</button> <a class="btn secondary" href="/reports?test={{ test }}">Cancel</a></div>
+  </div>
+</form>
+{% endif %}
+
+<h2 class="small muted" style="margin-top:1.5rem">Online in {{ key.title }}</h2>
+<div class="card table-wrap">
+<table class="stack-sm">
+  <thead><tr><th>Student</th>{% for c, label in subjects.items() %}<th>{{ label }}</th>{% endfor %}<th>Sheet</th></tr></thead>
+  <tbody>
+  {% for r in online %}
+  <tr>
+    <td>{{ students[r.student_id].name if r.student_id in students else r.student_id }}<span class="sub num">{{ r.student_id }}</span></td>
+    {% for c, label in subjects.items() %}<td>{% if c in r.online %}<span class="tag">Online</span> <span class="muted small">{{ r.online[c].right }}/{{ r.online[c].of }}</span>{% elif r.source == "online" %}<span class="err small">not uploaded</span>{% else %}<span class="muted small">on paper</span>{% endif %}</td>{% endfor %}
+    <td><a class="btn secondary sm" href="/review/{{ test }}/{{ r.upload_id }}">Open</a> <span class="muted small">{{ r.status }}</span></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="{{ subjects|length + 2 }}" class="empty">No online results yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

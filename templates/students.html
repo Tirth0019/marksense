@@ -23,7 +23,7 @@
         <span>{{ s.name }}<span class="sub num">{{ sid }}</span></span></a></td>
     <td>{% if s.year %}{{ s.year }}{% else %}<span class="tag">Year not set</span>{% endif %}{% if s.batch %}<span class="sub">{{ s.batch }}</span>{% endif %}</td>
     <td class="muted hide-sm">{{ s.parent_email }}{% if s.parent_email_2 %} <span class="tag" title="{{ s.parent_email_2 }}">+1</span>{% endif %}</td>
-    <td class="right">{% if s.opt_out %}<span class="tag">Opted out</span> {% endif %}<a class="btn secondary sm hide-sm" href="/students/{{ sid }}/sheet.pdf" target="_blank">Sheet</a> <a class="btn secondary sm" href="/students/{{ sid }}/edit">Edit</a></td>
+    <td class="right">{% if online and sid in online %}<span class="tag" title="Sat online (Testmoz): {{ online[sid]|join(', ') }}">Online · {{ online[sid]|join(', ') }}</span> {% endif %}{% if s.opt_out %}<span class="tag">Opted out</span> {% endif %}<a class="btn secondary sm hide-sm" href="/students/{{ sid }}/sheet.pdf" target="_blank">Sheet</a> <a class="btn secondary sm" href="/students/{{ sid }}/edit">Edit</a></td>
   </tr>
   {% else %}
   <tr><td colspan="4" class="empty">No students yet. <a href="/students/new">Add the first one</a>.</td></tr>
